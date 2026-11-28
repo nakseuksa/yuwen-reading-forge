@@ -17,7 +17,8 @@ import type {
   SessionRecord,
   ViewMode,
 } from '../types';
-import { api, detectAnswerCliches } from '../utils/api';
+import { api, createDefaultAttempt, detectAnswerCliches, errorMessage } from '../utils/api';
+import { ownGet } from '../utils/schema';
 
 interface QuestionArenaProps {
   passage: PassagePack;
@@ -38,18 +39,7 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   function: '⑥ 段落/环境/标题作用题',
 };
 
-function getDefaultAttempt(questionId: string): QuestionAttempt {
-  return {
-    questionId,
-    selectedForPractice: true,
-    initialAnswer: '',
-    initialSubmitted: false,
-    hitRubricIds: [],
-    upgradedAnswer: '',
-    upgradeCompleted: false,
-    needsReviewFlag: false,
-  };
-}
+const getDefaultAttempt = createDefaultAttempt;
 
 export const QuestionArena: React.FC<QuestionArenaProps> = ({
   passage,
@@ -60,12 +50,15 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
   onHighlightParas,
   onUpdateSession,
 }) => {
-  const [diagnosingId, setDiagnosingId] = useState<string | null>(null);
+  // One flag per question, so concurrent diagnoses don't clobber each other's loading state.
+  const [diagnosingIds, setDiagnosingIds] = useState<Set<string>>(() => new Set());
   const [aiError, setAiError] = useState<Record<string, string>>({});
 
   const updateAttempt = (qId: string, updater: (cur: QuestionAttempt) => QuestionAttempt) => {
+    // onUpdateSession is a true functional update bound to this passage, so it is safe to call
+    // after an `await` — edits made while the request was in flight are preserved.
     onUpdateSession((prev) => {
-      const current = prev.questionAttempts[qId] || getDefaultAttempt(qId);
+      const current = ownGet(prev.questionAttempts, qId) || getDefaultAttempt(qId);
       return {
         ...prev,
         questionAttempts: {
@@ -77,7 +70,7 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
   };
 
   const runAiDiagnose = async (q: PassageQuestion, initialAnswer: string) => {
-    setDiagnosingId(q.id);
+    setDiagnosingIds((prev) => new Set(prev).add(q.id));
     setAiError((prev) => ({ ...prev, [q.id]: '' }));
     try {
       const res = await api.aiDiagnoseAnswer({
@@ -85,19 +78,27 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
         question: q,
         initialAnswer,
       });
+      const validIds = new Set(q.rubricPoints.map((r) => r.id));
+      const hits = Array.isArray(res.hitRubricIds)
+        ? res.hitRubricIds.filter((id): id is string => typeof id === 'string' && validIds.has(id))
+        : [];
       updateAttempt(q.id, (cur) => ({
         ...cur,
         initialSubmitted: true,
-        hitRubricIds: res.hitRubricIds || [],
-        aiSocraticHint: res.socraticHint,
+        hitRubricIds: [...new Set(hits)],
+        aiSocraticHint: typeof res.socraticHint === 'string' ? res.socraticHint : '',
       }));
     } catch (err) {
       setAiError((prev) => ({
         ...prev,
-        [q.id]: err instanceof Error ? err.message : String(err),
+        [q.id]: errorMessage(err),
       }));
     } finally {
-      setDiagnosingId(null);
+      setDiagnosingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(q.id);
+        return next;
+      });
     }
   };
 
@@ -130,7 +131,9 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
       </div>
 
       {passage.questions.map((q, idx) => {
-        const attempt = session.questionAttempts[q.id] || getDefaultAttempt(q.id);
+        const attempt = ownGet(session.questionAttempts, q.id) || getDefaultAttempt(q.id);
+        const qAiError = ownGet(aiError, q.id);
+        const hasRubric = q.rubricPoints.length > 0;
         const cliches = detectAnswerCliches(attempt.initialAnswer);
         const earnedScore = q.rubricPoints
           .filter((r) => attempt.hitRubricIds.includes(r.id))
@@ -230,17 +233,18 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                   <button
                     type="button"
                     className="secondary-btn"
-                    disabled={!attempt.initialAnswer.trim() || diagnosingId === q.id}
+                    disabled={!attempt.initialAnswer.trim() || diagnosingIds.has(q.id) || !hasRubric}
+                    title={!hasRubric ? '本题未预设细化采分点，暂不支持 AI 自动判点' : undefined}
                     onClick={() => runAiDiagnose(q, attempt.initialAnswer)}
                   >
                     <Sparkles size={13} />
-                    <span>{diagnosingId === q.id ? 'AI 正在判点…' : 'AI 智能判点与追问'}</span>
+                    <span>{diagnosingIds.has(q.id) ? 'AI 正在判点…' : 'AI 智能判点与追问'}</span>
                   </button>
                 </div>
 
-                {aiError[q.id] && (
+                {qAiError && (
                   <div style={{ color: '#B91C1C', fontSize: 12, marginTop: 6 }}>
-                    ⚠️ {aiError[q.id]}
+                    ⚠️ {qAiError}
                   </div>
                 )}
               </div>
@@ -250,10 +254,14 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                 <div className="rubric-checklist">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <strong style={{ fontSize: 13, color: 'var(--accent-primary)' }}>
-                      第二轮：四段式采分缺口定损（初答命中：{earnedScore} / {q.score} 分）
+                      {hasRubric
+                        ? `第二轮：四段式采分缺口定损（初答命中：${earnedScore} / ${q.score} 分）`
+                        : `第二轮：对照参考标杆检核（满分 ${q.score} 分）`}
                     </strong>
                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      勾选初答已命中的采分项，未勾项即为升格突破口
+                      {hasRubric
+                        ? '勾选初答已命中的采分项，未勾项即为升格突破口'
+                        : '本题未预设细化采分点，可直接对照参考答案完成二次升格'}
                     </span>
                   </div>
 
@@ -263,32 +271,38 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                     </div>
                   )}
 
-                  {q.rubricPoints.map((rp) => {
-                    const hit = attempt.hitRubricIds.includes(rp.id);
-                    return (
-                      <label key={rp.id} className="rubric-row">
-                        <input
-                          type="checkbox"
-                          checked={hit}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updateAttempt(q.id, (cur) => ({
-                              ...cur,
-                              hitRubricIds: checked
-                                ? [...cur.hitRubricIds, rp.id]
-                                : cur.hitRubricIds.filter((x) => x !== rp.id),
-                            }));
-                          }}
-                        />
-                        <span>
-                          <strong style={{ color: hit ? '#2E6F40' : 'var(--accent-primary)' }}>
-                            [{rp.stepTag.toUpperCase()} · {rp.score}分]
-                          </strong>{' '}
-                          {rp.criterionHint}
-                        </span>
-                      </label>
-                    );
-                  })}
+                  {!hasRubric ? (
+                    <div className="guide-box" style={{ margin: '6px 0 8px' }}>
+                      本题未预设细化采分点，可直接对照参考答案完成二次升格。
+                    </div>
+                  ) : (
+                    q.rubricPoints.map((rp) => {
+                      const hit = attempt.hitRubricIds.includes(rp.id);
+                      return (
+                        <label key={rp.id} className="rubric-row">
+                          <input
+                            type="checkbox"
+                            checked={hit}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              updateAttempt(q.id, (cur) => ({
+                                ...cur,
+                                hitRubricIds: checked
+                                  ? [...cur.hitRubricIds, rp.id]
+                                  : cur.hitRubricIds.filter((x) => x !== rp.id),
+                              }));
+                            }}
+                          />
+                          <span>
+                            <strong style={{ color: hit ? '#2E6F40' : 'var(--accent-primary)' }}>
+                              [{rp.stepTag.toUpperCase()} · {rp.score}分]
+                            </strong>{' '}
+                            {rp.criterionHint}
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
 
                   {/* STAGE 3: Second-Pass Upgrade Input */}
                   <div style={{ marginTop: 12 }}>
@@ -340,15 +354,15 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                           type="button"
                           className="secondary-btn"
                           onClick={() =>
+                            // Keep the upgraded answer so the child can keep polishing it (no data loss).
                             updateAttempt(q.id, (cur) => ({
                               ...cur,
                               upgradeCompleted: false,
-                              upgradedAnswer: '',
                             }))
                           }
                         >
                           <RotateCcw size={12} />
-                          <span>收起标杆重新升格</span>
+                          <span>收起标杆继续修改</span>
                         </button>
                       )}
                     </div>
@@ -360,7 +374,9 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
               {(attempt.upgradeCompleted || viewMode === 'guide') && (
                 <div className="three-col-diff">
                   <div className="diff-col">
-                    <div className="diff-col-header">📝 ① 我的初答（{earnedScore}/{q.score}分）</div>
+                    <div className="diff-col-header">
+                      📝 ① 我的初答{hasRubric ? `（${earnedScore}/${q.score}分）` : ''}
+                    </div>
                     <div>{attempt.initialAnswer || '（尚未填写初答）'}</div>
                   </div>
 

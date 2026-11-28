@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { X, Plus, Sparkles, Trash2, Check } from 'lucide-react';
 import type {
-  AppConfig,
   ArchetypeItem,
   EmotionUmbrella,
   GenreLight,
@@ -10,7 +9,19 @@ import type {
   StepTag,
   ThemeConfig,
 } from '../types';
-import { api } from '../utils/api';
+import type { ConfigPatch } from '../App';
+import { api, errorMessage } from '../utils/api';
+import { defaultGenreLabel, getUrlOrigin, ownGet, validateAiBaseUrl } from '../utils/schema';
+
+const newCustomThemeId = () => `custom-${Date.now().toString(36)}`;
+/** <input type="color"> only accepts #rrggbb. */
+function toColorInputValue(value: string): string {
+  const v = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v;
+  const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  return '#000000';
+}
 
 /* ================= 1. LIBRARY & IMPORT MODAL ================= */
 interface LibraryModalProps {
@@ -42,8 +53,36 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   const [jsonInput, setJsonInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const finishImport = (saved: PassagePack, requestedId?: string) => {
+    onPassageAdded(saved);
+    onSelectPassage(saved.id);
+    if (requestedId && requestedId !== saved.id) {
+      window.alert(`题包 ID「${requestedId}」已存在或不合法，已另存为「${saved.id}」，原有题包未被覆盖。`);
+    }
+    onClose();
+  };
+
+  const handleDelete = async (p: PassagePack) => {
+    if (!window.confirm(`确定删除《${p.title}》吗？该篇的学习进度也会一并删除，且不可恢复。`)) return;
+    setDeletingId(p.id);
+    setError('');
+    try {
+      await api.deletePassage(p.id);
+      onPassageDeleted(p.id);
+    } catch (err) {
+      setError(`删除失败：${errorMessage(err)}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const handleAiImport = async () => {
+    if (!rawText.trim()) {
+      setError('请先粘贴阅读原文');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -55,27 +94,33 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
         rawText,
         rawQuestions,
       });
-      onPassageAdded(created);
-      onSelectPassage(created.id);
-      onClose();
+      finishImport(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
   const handleJsonImport = async () => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonInput);
+    } catch {
+      setError('JSON 格式解析失败，请检查括号与引号');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const parsed = JSON.parse(jsonInput) as PassagePack;
       const saved = await api.savePassage(parsed);
-      onPassageAdded(saved);
-      onSelectPassage(saved.id);
-      onClose();
+      const requestedId =
+        typeof parsed === 'object' && parsed !== null && typeof (parsed as { id?: unknown }).id === 'string'
+          ? (parsed as { id: string }).id
+          : undefined;
+      finishImport(saved, requestedId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'JSON 格式解析失败，请检查括号与引号');
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -104,14 +149,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
         author: author.trim() || '佚名',
         gradeLevel,
         genreLight,
-        genreLabel:
-          genreLight === 'green-poetry'
-            ? '古诗词鉴赏'
-            : genreLight === 'yellow-classical'
-            ? '文言文阅读'
-            : genreLight === 'red-nonliterary'
-            ? '非文学实用文本'
-            : '现代文文学类',
+        genreLabel: defaultGenreLabel(genreLight),
         paragraphs: lines.map((text, idx) => ({ index: idx + 1, text })),
         parentGuide: {
           step1Facts: ['请亲子共读梳理客观事件切片'],
@@ -134,7 +172,8 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
             type: 'appreciation',
             score: 4,
             stem,
-            targetParaIndices: [1],
+            // No fixed paragraph: the "定位左屏" button is hidden for manually created questions.
+            targetParaIndices: [],
             formulaHint: '①手法/角度外壳 + ②事实还原(Step1) + ③选词深意(Step5) + ④细腻子情绪与母题(Step4+Step2)',
             rubricPoints: [
               { id: 'r1', stepTag: 'shell', score: 1, criterionHint: '点明修辞/描写角度或结构位置（外壳保底）' },
@@ -148,14 +187,17 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
         ),
       };
       const saved = await api.savePassage(pack);
-      onPassageAdded(saved);
-      onSelectPassage(saved.id);
-      onClose();
+      finishImport(saved);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
+  };
+
+  const switchTab = (next: typeof tab) => {
+    setTab(next);
+    setError('');
   };
 
   return (
@@ -172,19 +214,19 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
           <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             <button
               className={tab === 'list' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => setTab('list')}
+              onClick={() => switchTab('list')}
             >
               已存篇目 ({passages.length})
             </button>
             <button
               className={tab === 'ai-import' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => setTab('ai-import')}
+              onClick={() => switchTab('ai-import')}
             >
               <Plus size={14} /> 粘贴纯文本建题（支持 AI 拆解 / 离线直建）
             </button>
             <button
               className={tab === 'json-import' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => setTab('json-import')}
+              onClick={() => switchTab('json-import')}
             >
               粘贴标准 JSON 题包
             </button>
@@ -192,6 +234,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
 
           {tab === 'list' && (
             <div style={{ display: 'grid', gap: 10 }}>
+              {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
               {passages.map((p) => {
                 const sess = sessions.find((s) => s.passageId === p.id);
                 const upgradedCount = sess
@@ -232,10 +275,8 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                       {!p.isSeed && (
                         <button
                           className="secondary-btn"
-                          onClick={async () => {
-                            await api.deletePassage(p.id);
-                            onPassageDeleted(p.id);
-                          }}
+                          disabled={deletingId === p.id}
+                          onClick={() => handleDelete(p)}
                           title="删除此篇目"
                         >
                           <Trash2 size={13} />
@@ -246,7 +287,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                 );
               })}
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                💡 零成本产题提示：直接把错题发给 Antigravity，让其按项目根目录 <code>PROMPT_SPEC.md</code> 将题包写入 <code>data/passages/</code>，重新打开本窗口即自动加载！
+                💡 零成本产题提示：直接把错题发给 Antigravity，让其按项目根目录 <code>PROMPT_SPEC.md</code> 将题包写入 <code>data/passages/</code>，重新打开本书架窗口即自动扫描加载（无需刷新页面）！
               </div>
             </div>
           )}
@@ -375,28 +416,33 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
     step5: { total: 0, hit: 0 },
   };
 
+  const validArchetypeIds = new Set(archetypes.map((a) => a.id));
   const practicedArchetypes = new Set<string>();
   const collectedWords = new Set<string>();
   const reviewItems: { passage: PassagePack; questionStem: string }[] = [];
 
   for (const sess of sessions) {
-    sess.step2SelectedIds.forEach((id) => practicedArchetypes.add(id));
-    sess.step4SelectedEmotions.forEach((e) => collectedWords.add(e.word));
-
     const p = passages.find((x) => x.id === sess.passageId);
     if (!p) continue;
 
+    for (const id of sess.step2SelectedIds) {
+      if (validArchetypeIds.has(id)) practicedArchetypes.add(id);
+    }
+    sess.step4SelectedEmotions.forEach((e) => collectedWords.add(e.word));
+
     for (const q of p.questions) {
-      const att = sess.questionAttempts[q.id];
+      const att = ownGet(sess.questionAttempts, q.id);
       if (!att) continue;
       if (att.needsReviewFlag) {
         reviewItems.push({ passage: p, questionStem: q.stem });
       }
       if (att.initialSubmitted) {
         for (const rp of q.rubricPoints) {
-          tagTotals[rp.stepTag].total += 1;
+          const bucket = tagTotals[rp.stepTag];
+          if (!bucket) continue;
+          bucket.total += 1;
           if (att.hitRubricIds.includes(rp.id)) {
-            tagTotals[rp.stepTag].hit += 1;
+            bucket.hit += 1;
           }
         }
       }
@@ -540,12 +586,14 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     activeTheme.isBuiltIn
       ? {
           ...activeTheme,
-          id: `custom-${Date.now().toString().slice(-5)}`,
+          id: newCustomThemeId(),
           name: `${activeTheme.name.split('（')[0]} · 自定义版`,
           isBuiltIn: false,
         }
       : { ...activeTheme }
   );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const updateColor = (key: keyof ThemeConfig['colors'], val: string) => {
     setDraft((prev) => ({
@@ -554,19 +602,60 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     }));
   };
 
+  const builtInIds = new Set(themes.filter((t) => t.isBuiltIn).map((t) => t.id));
+  const draftId = draft.id.trim();
+  // The delete button targets the theme being edited (draft), and only if it is an existing custom theme.
+  const deletableTarget = themes.find((t) => t.id === draftId && !t.isBuiltIn) ?? null;
+
   const handleSave = async () => {
-    const saved = await api.saveTheme(draft);
-    onThemeSaved(saved);
-    onClose();
+    if (!draft.name.trim() || !draftId) {
+      setError('请填写主题名称和主题文件 ID');
+      return;
+    }
+    if (builtInIds.has(draftId)) {
+      setError(`「${draftId}」是内置预设主题的 ID，不能覆盖，请换一个 ID`);
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await api.saveTheme({ ...draft, id: draftId, name: draft.name.trim() });
+      onThemeSaved(saved);
+      onClose();
+    } catch (err) {
+      setError(`保存失败：${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deletableTarget) return;
+    if (!window.confirm(`确定删除自定义主题「${deletableTarget.name}」吗？`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api.deleteTheme(deletableTarget.id);
+      onThemeDeleted(deletableTarget.id);
+      onClose();
+    } catch (err) {
+      setError(`删除失败：${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const colorFields: { key: keyof ThemeConfig['colors']; label: string }[] = [
+    { key: 'appBg', label: '应用外框底色' },
     { key: 'topBarBg', label: '顶栏背景色' },
     { key: 'topBarText', label: '顶栏文字色' },
     { key: 'leftPaperBg', label: '左屏书页底色' },
     { key: 'leftPaperText', label: '左屏正文墨色' },
     { key: 'rightPanelBg', label: '右屏工作台底色' },
     { key: 'cardBg', label: '步骤卡片底色' },
+    { key: 'cardBorder', label: '卡片描边色' },
+    { key: 'textPrimary', label: '主文字色' },
+    { key: 'textMuted', label: '次要文字色' },
     { key: 'accentPrimary', label: '主徽章/强调色' },
     { key: 'accentGold', label: '描边/鎏金辅助色' },
     { key: 'markFact', label: '划词笔：事实线' },
@@ -595,7 +684,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                 onClick={() =>
                   setDraft({
                     ...t,
-                    id: t.isBuiltIn ? `custom-${Date.now().toString().slice(-5)}` : t.id,
+                    id: t.isBuiltIn ? newCustomThemeId() : t.id,
                     name: t.isBuiltIn ? `${t.name.split('（')[0]} · DIY` : t.name,
                     isBuiltIn: false,
                   })
@@ -643,7 +732,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                 <span>{f.label}</span>
                 <input
                   type="color"
-                  value={draft.colors[f.key]}
+                  value={toColorInputValue(draft.colors[f.key])}
                   onChange={(e) => updateColor(f.key, e.target.value)}
                   style={{ border: 'none', width: 28, height: 24, cursor: 'pointer', background: 'none' }}
                 />
@@ -711,23 +800,22 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
             </div>
           </div>
 
+          {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
+
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
             <div>
-              {!activeTheme.isBuiltIn && (
+              {deletableTarget && (
                 <button
                   className="secondary-btn"
                   style={{ color: '#B91C1C' }}
-                  onClick={async () => {
-                    await api.deleteTheme(activeTheme.id);
-                    onThemeDeleted(activeTheme.id);
-                    onClose();
-                  }}
+                  disabled={saving}
+                  onClick={handleDelete}
                 >
-                  <Trash2 size={13} /> 删除当前自定义主题
+                  <Trash2 size={13} /> 删除自定义主题「{deletableTarget.name}」
                 </button>
               )}
             </div>
-            <button className="primary-btn" onClick={handleSave}>
+            <button className="primary-btn" disabled={saving} onClick={handleSave}>
               保存并立即启用此主题
             </button>
           </div>
@@ -739,26 +827,48 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
 
 /* ================= 4. AI SETTINGS MODAL ================= */
 interface SettingsModalProps {
-  config: AppConfig;
-  onSaveConfig: (next: Partial<AppConfig>) => Promise<void>;
+  config: AppConfigView;
+  onSaveConfig: (next: ConfigPatch) => Promise<boolean>;
   onClose: () => void;
 }
 
+type AppConfigView = { ai: { baseUrl?: string; model?: string; hasApiKey?: boolean } };
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConfig, onClose }) => {
-  const [baseUrl, setBaseUrl] = useState(config.ai.baseUrl);
-  const [apiKey, setApiKey] = useState(config.ai.apiKey);
-  const [model, setModel] = useState(config.ai.model);
+  const [baseUrl, setBaseUrl] = useState(config.ai.baseUrl ?? '');
+  // The real key never reaches the browser: empty input means "keep the saved key".
+  const [apiKey, setApiKey] = useState('');
+  const [clearKey, setClearKey] = useState(false);
+  const [model, setModel] = useState(config.ai.model ?? '');
   const [savedTip, setSavedTip] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const hasSavedKey = Boolean(config.ai.hasApiKey);
+  const originChanged = getUrlOrigin(baseUrl) !== getUrlOrigin(config.ai.baseUrl ?? '');
+  const willClearKeyOnOriginChange = hasSavedKey && originChanged && !apiKey.trim() && !clearKey;
 
   const handleSave = async () => {
-    await onSaveConfig({
-      ai: { baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: model.trim() },
-    });
+    setError('');
+    const trimmedBaseUrl = baseUrl.trim();
+    if (trimmedBaseUrl) {
+      const urlCheck = validateAiBaseUrl(trimmedBaseUrl);
+      if (!urlCheck.ok) {
+        setError(urlCheck.error);
+        return;
+      }
+    }
+    setSaving(true);
+    const ai: ConfigPatch['ai'] = { baseUrl: trimmedBaseUrl, model: model.trim() };
+    if (clearKey) ai.apiKey = '';
+    else if (apiKey.trim()) ai.apiKey = apiKey.trim();
+    const ok = await onSaveConfig({ ai });
+    setSaving(false);
+    if (!ok) {
+      setError('保存失败，请检查配置或本地服务是否在运行');
+      return;
+    }
     setSavedTip(true);
-    setTimeout(() => {
-      setSavedTip(false);
-      onClose();
-    }, 600);
+    window.setTimeout(onClose, 600);
   };
 
   return (
@@ -822,14 +932,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConf
           </div>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>API Key（仅保存在本地 data/config.json）</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+              API Key（仅保存在本地 data/config.json，不会回传到浏览器）
+              {hasSavedKey && !clearKey && !originChanged && (
+                <span style={{ color: '#2E6F40', marginLeft: 6 }}>✅ 已配置</span>
+              )}
+            </label>
             <input
               className="field-input"
               type="password"
-              placeholder="sk-..."
+              autoComplete="off"
+              placeholder={hasSavedKey && !originChanged ? '已保存（留空则保持不变，输入新值可替换）' : 'sk-...'}
               value={apiKey}
+              disabled={clearKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
+            {willClearKeyOnOriginChange && (
+              <div style={{ color: '#9A3412', fontSize: 12, marginTop: 5 }}>
+                ⚠️ 检测到接口地址已切换服务商，保存后将自动清空原 API Key，请重新填写新服务商密钥。
+              </div>
+            )}
+            {hasSavedKey && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={clearKey}
+                  onChange={(e) => setClearKey(e.target.checked)}
+                />
+                <span>清除已保存的 API Key</span>
+              </label>
+            )}
           </div>
 
           <div>
@@ -841,9 +973,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConf
             />
           </div>
 
+          {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
-            <button className="primary-btn" onClick={handleSave}>
-              {savedTip ? '✅ 已保存！' : '保存配置'}
+            <button className="primary-btn" disabled={saving || savedTip} onClick={handleSave}>
+              {savedTip ? '✅ 已保存！' : saving ? '保存中…' : '保存配置'}
             </button>
           </div>
         </div>

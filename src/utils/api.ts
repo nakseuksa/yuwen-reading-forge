@@ -7,11 +7,18 @@ import type {
   ThemeConfig,
 } from '../types';
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
+export { createEmptySession, createDefaultAttempt } from './schema';
+
+async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  let resp: Response;
+  try {
+    resp = await fetch(url, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init.headers || {}) },
+    });
+  } catch {
+    throw new Error('无法连接本地数据服务，请确认后端已启动（npm start / start.bat）');
+  }
   if (!resp.ok) {
     let errMsg = `请求失败 (${resp.status})`;
     try {
@@ -27,7 +34,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   bootstrap: () => requestJson<BootstrapPayload>('/api/bootstrap'),
-  saveConfig: (partial: Partial<AppConfig>) =>
+  saveConfig: (partial: Partial<Omit<AppConfig, 'ai'>> & { ai?: Partial<AppConfig['ai']> }) =>
     requestJson<AppConfig>('/api/config', {
       method: 'PUT',
       body: JSON.stringify(partial),
@@ -41,7 +48,7 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/themes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  savePassage: (pack: PassagePack) =>
+  savePassage: (pack: unknown) =>
     requestJson<PassagePack>('/api/passages', {
       method: 'POST',
       body: JSON.stringify(pack),
@@ -50,10 +57,12 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/passages/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  saveSession: (session: SessionRecord) =>
-    requestJson<SessionRecord>(`/api/sessions/${encodeURIComponent(session.id)}`, {
+  /** keepalive lets the request survive page unload (used when flushing on tab close). */
+  saveSession: (session: SessionRecord, opts: { keepalive?: boolean } = {}) =>
+    requestJson<SessionRecord>(`/api/sessions/${encodeURIComponent(session.passageId)}`, {
       method: 'PUT',
       body: JSON.stringify(session),
+      keepalive: opts.keepalive,
     }),
   aiParsePassage: (payload: {
     title: string;
@@ -77,6 +86,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 };
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 const CLICHE_PATTERNS: { label: string; regex: RegExp; tip: string }[] = [
   {
@@ -118,29 +131,4 @@ export function detectAnswerCliches(text: string): { label: string; tip: string 
     });
   }
   return warnings;
-}
-
-export function createEmptySession(passageId: string): SessionRecord {
-  return {
-    id: `session-${passageId}`,
-    passageId,
-    updatedAt: new Date().toISOString(),
-    marks: [],
-    examQuickAnchor: '',
-    step1Slices: '',
-    step1VerifiedZeroHallucination: false,
-    step1UnlockedNext: false,
-    step2BlindGuess: '',
-    step2SelectedIds: [],
-    step2CustomNote: '',
-    step2UnlockedNext: false,
-    step3SelectedUmbrellaIds: [],
-    step4BlindGuess: '',
-    step4SelectedEmotions: [],
-    step4CompositeDraft: '',
-    step4UnlockedNext: false,
-    step5Probes: [],
-    step5UnlockedNext: false,
-    questionAttempts: {},
-  };
 }

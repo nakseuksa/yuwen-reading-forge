@@ -12,19 +12,112 @@ interface LeftReaderProps {
   pickingEvidenceForWord: string | null;
   onCancelPickEvidence: () => void;
   onPickParagraphEvidence: (paraIndex: number, paraText: string) => void;
-  onAddMark: (paraIndex: number, text: string, markType: 'fact' | 'turn' | 'word') => void;
+  onAddMark: (
+    paraIndex: number,
+    text: string,
+    markType: TextAnnotationMark['markType'],
+    startOffset?: number
+  ) => void;
   onRemoveMark: (markId: string) => void;
+  onNotice?: (message: string) => void;
 }
 
 interface SelectionState {
   paraIndex: number;
   text: string;
+  startOffset: number;
   x: number;
   y: number;
 }
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MAX_MARK_LENGTH = 80;
+/** DOM text that is rendered inside a paragraph but is NOT part of the original passage text. */
+const NON_SOURCE_SELECTOR = '.note-tooltip, .para-index-tag';
+
+/**
+ * Maps a DOM boundary point inside `.para-text` to a char offset in the raw paragraph text.
+ * Works because the rich renderer emits the raw text in order, and all decorative text
+ * (index tag, annotation tooltip) is skipped; mark glyphs are CSS pseudo-elements.
+ */
+function rawOffsetOf(root: HTMLElement, container: Node, offset: number): number {
+  const boundary = document.createRange();
+  boundary.setStart(container, offset);
+  boundary.collapse(true);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let acc = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const excluded = node.parentElement?.closest(NON_SOURCE_SELECTOR) != null;
+    const len = (node as Text).length;
+    if (node === container) return excluded ? acc : acc + offset;
+    if (boundary.comparePoint(node, len) <= 0) {
+      if (!excluded) acc += len;
+      continue;
+    }
+    return acc;
+  }
+  return acc;
+}
+
+function locateSelection(
+  textEl: HTMLElement,
+  range: Range,
+  rawText: string
+): { text: string; startOffset: number } | null {
+  const start = rawOffsetOf(textEl, range.startContainer, range.startOffset);
+  const end = rawOffsetOf(textEl, range.endContainer, range.endOffset);
+  if (end <= start) return null;
+  const slice = rawText.slice(start, end);
+  const text = slice.trim();
+  if (!text) return null;
+  const startOffset = start + (slice.length - slice.trimStart().length);
+  return rawText.startsWith(text, startOffset) ? { text, startOffset } : null;
+}
+
+type SegmentKind = 'annotation' | TextAnnotationMark['markType'];
+interface Segment {
+  start: number;
+  end: number;
+  kind: SegmentKind;
+  note?: string;
+  key: string;
+  priority: number;
+}
+
+/** Builds non-overlapping highlight segments. Marks are pinned to their own occurrence. */
+function buildSegments(
+  text: string,
+  annotations: ParagraphAnnotation[] | undefined,
+  paraMarks: TextAnnotationMark[]
+): Segment[] {
+  const candidates: Segment[] = [];
+  for (const m of paraMarks) {
+    const t = m.text;
+    if (!t) continue;
+    const start =
+      m.startOffset !== undefined && text.startsWith(t, m.startOffset)
+        ? m.startOffset
+        : text.indexOf(t); // legacy marks without offset: first occurrence only
+    if (start < 0) continue;
+    candidates.push({ start, end: start + t.length, kind: m.markType, key: m.id, priority: 0 });
+  }
+  for (const a of annotations || []) {
+    const w = a.word.trim();
+    if (!w) continue;
+    let from = 0;
+    let idx: number;
+    while ((idx = text.indexOf(w, from)) !== -1) {
+      candidates.push({ start: idx, end: idx + w.length, kind: 'annotation', note: a.note, key: `a-${idx}-${w}`, priority: 1 });
+      from = idx + w.length;
+    }
+  }
+  candidates.sort(
+    (a, b) => a.priority - b.priority || b.end - b.start - (a.end - a.start) || a.start - b.start
+  );
+  const accepted: Segment[] = [];
+  for (const c of candidates) {
+    if (!accepted.some((x) => c.start < x.end && x.start < c.end)) accepted.push(c);
+  }
+  return accepted.sort((a, b) => a.start - b.start);
 }
 
 function renderRichParagraphText(
@@ -32,68 +125,34 @@ function renderRichParagraphText(
   annotations: ParagraphAnnotation[] | undefined,
   paraMarks: TextAnnotationMark[]
 ): React.ReactNode {
-  type TokenRule = {
-    phrase: string;
-    kind: 'annotation' | 'fact' | 'turn' | 'word';
-    note?: string;
-  };
+  const segments = buildSegments(text, annotations, paraMarks);
+  if (segments.length === 0) return text;
 
-  const rules: TokenRule[] = [];
-  for (const m of paraMarks) {
-    if (m.text.trim()) {
-      rules.push({ phrase: m.text.trim(), kind: m.markType });
-    }
-  }
-  for (const a of annotations || []) {
-    if (a.word.trim() && !rules.some((r) => r.phrase === a.word.trim())) {
-      rules.push({ phrase: a.word.trim(), kind: 'annotation', note: a.note });
-    }
-  }
-
-  if (rules.length === 0) return text;
-
-  // Sort longer phrases first so multi-char matches win cleanly
-  rules.sort((a, b) => b.phrase.length - a.phrase.length);
-  const pattern = new RegExp(`(${rules.map((r) => escapeRegExp(r.phrase)).join('|')})`, 'g');
-  const parts = text.split(pattern);
-
-  return parts.map((part, idx) => {
-    const matched = rules.find((r) => r.phrase === part);
-    if (!matched) return <React.Fragment key={idx}>{part}</React.Fragment>;
-
-    if (matched.kind === 'annotation') {
-      return (
-        <span key={idx} className="annotated-word">
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const seg of segments) {
+    if (seg.start > cursor) nodes.push(text.slice(cursor, seg.start));
+    const part = text.slice(seg.start, seg.end);
+    if (seg.kind === 'annotation') {
+      nodes.push(
+        <span key={seg.key} className="annotated-word">
           {part}
           <span className="note-tooltip">
-            <strong>{part}</strong>：{matched.note}
+            <strong>{part}</strong>：{seg.note}
           </span>
         </span>
       );
-    }
-
-    if (matched.kind === 'turn') {
-      return (
-        <span key={idx} className="inline-mark-turn">
-          △{part}
+    } else {
+      nodes.push(
+        <span key={seg.key} className={`inline-mark-${seg.kind}`}>
+          {part}
         </span>
       );
     }
-
-    if (matched.kind === 'word') {
-      return (
-        <span key={idx} className="inline-mark-word">
-          ★{part}
-        </span>
-      );
-    }
-
-    return (
-      <span key={idx} className="inline-mark-fact">
-        {part}
-      </span>
-    );
-  });
+    cursor = seg.end;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
 }
 
 export const LeftReader: React.FC<LeftReaderProps> = ({
@@ -105,6 +164,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   onPickParagraphEvidence,
   onAddMark,
   onRemoveMark,
+  onNotice,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const paraRefs = useRef<Record<number, HTMLDivElement | null>>({});
@@ -121,7 +181,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
     }
   }, [highlightedParaIndices]);
 
-  // Clear floating selection bar on scroll or outside click
+  // Clear floating selection bar on scroll
   useEffect(() => {
     const clearSel = () => setSelection(null);
     const paneEl = containerRef.current;
@@ -129,28 +189,55 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
     return () => paneEl?.removeEventListener('scroll', clearSel);
   }, []);
 
-  const handleMouseUp = (paraIndex: number) => {
-    if (pickingEvidenceForWord) return;
+  // Drop a stale floating bar when switching passage
+  useEffect(() => {
+    setSelection(null);
+  }, [passage.id]);
+
+  /** Returns the selection inside this paragraph's text, or null (with an optional notice). */
+  const readParagraphSelection = (
+    blockEl: HTMLElement,
+    rawText: string,
+    silent: boolean
+  ): { text: string; startOffset: number; rect: DOMRect } | null => {
     const sel = window.getSelection();
-    const selectedText = sel?.toString().trim() || '';
-    if (!selectedText || selectedText.length > 80) {
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+    const range = sel.getRangeAt(0);
+    const textEl = blockEl.querySelector<HTMLElement>('.para-text');
+    if (!textEl) return null;
+    if (!textEl.contains(range.startContainer) || !textEl.contains(range.endContainer)) {
+      if (!silent && sel.toString().trim()) onNotice?.('请在同一段落内划选词句（暂不支持跨段标记）');
+      return null;
+    }
+    const located = locateSelection(textEl, range, rawText);
+    if (!located) return null;
+    return { ...located, rect: range.getBoundingClientRect() };
+  };
+
+  const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>, paraIndex: number, rawText: string) => {
+    if (pickingEvidenceForWord) return;
+    const picked = readParagraphSelection(e.currentTarget, rawText, false);
+    if (!picked) {
       setSelection(null);
       return;
     }
-    const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
-    if (!range) return;
-    const rect = range.getBoundingClientRect();
+    if (picked.text.length > MAX_MARK_LENGTH) {
+      onNotice?.(`划选内容过长（上限 ${MAX_MARK_LENGTH} 字），请缩短后再标记`);
+      setSelection(null);
+      return;
+    }
     setSelection({
       paraIndex,
-      text: selectedText,
-      x: rect.left + rect.width / 2,
-      y: Math.max(70, rect.top),
+      text: picked.text,
+      startOffset: picked.startOffset,
+      x: picked.rect.left + picked.rect.width / 2,
+      y: Math.max(70, picked.rect.top),
     });
   };
 
-  const triggerMark = (type: 'fact' | 'turn' | 'word') => {
+  const triggerMark = (type: TextAnnotationMark['markType']) => {
     if (!selection) return;
-    onAddMark(selection.paraIndex, selection.text, type);
+    onAddMark(selection.paraIndex, selection.text, type, selection.startOffset);
     window.getSelection()?.removeAllRanges();
     setSelection(null);
   };
@@ -248,13 +335,16 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
             className={`para-block ${isHighlighted ? 'highlighted' : ''} ${
               pickingEvidenceForWord ? 'pickable' : ''
             }`}
-            onMouseUp={() => handleMouseUp(para.index)}
-            onClick={() => {
-              if (pickingEvidenceForWord) {
-                const sel = window.getSelection()?.toString().trim();
-                const quote = sel && para.text.includes(sel) ? sel : para.text.slice(0, 42) + (para.text.length > 42 ? '……' : '');
-                onPickParagraphEvidence(para.index, quote);
-              }
+            onMouseUp={(e) => handleMouseUp(e, para.index, para.text)}
+            onClick={(e) => {
+              if (!pickingEvidenceForWord) return;
+              const picked = readParagraphSelection(e.currentTarget, para.text, true);
+              const quote =
+                picked && picked.text.length <= 200
+                  ? picked.text
+                  : para.text.slice(0, 42) + (para.text.length > 42 ? '……' : '');
+              window.getSelection()?.removeAllRanges();
+              onPickParagraphEvidence(para.index, quote);
             }}
           >
             <p className="para-text">
@@ -275,6 +365,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
                       {m.text}
                     </span>
                     <button
+                      onMouseUp={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemoveMark(m.id);

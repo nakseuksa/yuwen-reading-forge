@@ -1,9 +1,22 @@
-import express from 'express';
-import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AppConfig, ArchetypeItem, EmotionUmbrella, PassagePack, PassageQuestion, SessionRecord, ThemeConfig } from '../src/types/index.ts';
+import type { AppConfig, ArchetypeItem, EmotionUmbrella, PassagePack, SessionRecord, ThemeConfig } from '../src/types/index.ts';
+import {
+  DEFAULT_CONFIG,
+  GENRE_LIGHTS,
+  GRADE_LEVELS,
+  applyConfigPatch,
+  normalizeConfig,
+  normalizeDiagnosis,
+  normalizePassage,
+  normalizeQuestion,
+  normalizeSession,
+  normalizeTheme,
+  validateAiBaseUrl,
+} from '../src/utils/schema.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,60 +32,120 @@ const DIRS = {
 };
 
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+const PORT = Number(process.env.PORT) || 3721;
+const DEV_PORT = 5173;
+const LLM_TIMEOUT_MS = 90_000;
 
-const DEFAULT_CONFIG: AppConfig = {
-  activeThemeId: 'hogwarts-parchment',
-  defaultScaffoldLevel: 'L1',
-  readingFontSize: 19,
-  leftPaneWidthPercent: 46,
-  ai: {
-    baseUrl: 'https://openrouter.ai/api/v1',
-    apiKey: '',
-    model: 'deepseek/deepseek-chat',
-  },
-};
+/* ========================= Security: host / origin allow-list ========================= */
+// The server only binds 127.0.0.1, but any web page the user visits could still try to call it
+// (CSRF / DNS-rebinding). Only accept our own Host and Origin values. No CORS headers are sent.
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set(
+  [PORT, DEV_PORT].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`])
+);
 
-async function ensureDirs() {
-  for (const dir of Object.values(DIRS)) {
-    await fs.mkdir(dir, { recursive: true });
-  }
-  try {
-    await fs.access(CONFIG_PATH);
-  } catch {
-    await fs.writeFile(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2), 'utf-8');
+/* ========================= Helpers ========================= */
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
   }
 }
 
-async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
-  try {
-    const raw = await fs.readFile(filePath, 'utf-8');
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Serializes async work per key (prevents read-modify-write races on the same file). */
+const locks = new Map<string, Promise<unknown>>();
+function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(key) ?? Promise.resolve();
+  const run = prev.catch(() => undefined).then(fn);
+  const tail = run.catch(() => undefined);
+  locks.set(key, tail);
+  void tail.then(() => {
+    if (locks.get(key) === tail) locks.delete(key);
+  });
+  return run;
+}
+
+const idKey = (id: string) => id.toLowerCase();
+const fileLockKey = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+
+/** Write to a temp file then rename, so readers never observe a half-written JSON file. */
+async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf-8');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(tmp, filePath);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      const retryable = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+      if (!retryable || attempt >= 6) {
+        await fs.rm(tmp, { force: true });
+        throw err;
+      }
+      await sleep(40 * (attempt + 1)); // Windows: file briefly locked by AV / indexer
+    }
   }
 }
 
-async function readJsonDir<T>(dirPath: string): Promise<T[]> {
+/** Returns undefined when the file does not exist; throws on any other error (incl. bad JSON). */
+async function readJsonOptional(filePath: string): Promise<unknown> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(filePath, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+  return JSON.parse(raw.replace(/^\uFEFF/, ''));
+}
+
+async function listJsonFiles(dirPath: string): Promise<string[]> {
   try {
     const entries = await fs.readdir(dirPath);
-    const jsonFiles = entries.filter((f) => f.endsWith('.json')).sort();
-    const results: T[] = [];
-    for (const file of jsonFiles) {
-      try {
-        const content = await fs.readFile(path.join(dirPath, file), 'utf-8');
-        results.push(JSON.parse(content) as T);
-      } catch (err) {
-        console.warn(`Failed reading ${file}:`, err);
-      }
-    }
-    return results;
+    return entries.filter((f) => f.toLowerCase().endsWith('.json')).sort();
   } catch {
     return [];
   }
 }
 
-function sanitizeId(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 80) || `item-${Date.now()}`;
+async function fileExists(p: string): Promise<boolean> {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/** Pure deterministic character sanitization (returns '' when no valid id characters remain). */
+function cleanIdChars(raw: unknown, maxLen = 80): string {
+  const s = String(raw ?? '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}_-]/gu, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, maxLen)
+    .replace(/-+$/g, '');
+  if (!s) return '';
+  return WINDOWS_RESERVED.test(s) ? `_${s}` : s;
+}
+
+/** Safe file-name id. Keeps CJK / unicode letters so Chinese ids no longer collapse into "---". */
+function sanitizeId(raw: unknown, fallbackPrefix = 'item', maxLen = 80): string {
+  return cleanIdChars(raw, maxLen) || `${fallbackPrefix}-${Date.now().toString(36)}`;
+}
+
+function uniqueIn(base: string, used: Set<string>): string {
+  let id = base;
+  let n = 2;
+  while (used.has(idKey(id))) id = `${base}-${n++}`;
+  return id;
 }
 
 function extractJsonObject(rawText: string): string {
@@ -87,182 +160,526 @@ function extractJsonObject(rawText: string): string {
   return trimmed;
 }
 
+function parseLlmJson(rawReply: string): unknown {
+  try {
+    return JSON.parse(extractJsonObject(rawReply));
+  } catch {
+    throw new HttpError(502, '大模型返回的内容不是合法 JSON，请重试或更换模型');
+  }
+}
+
+async function ensureDirs() {
+  for (const dir of Object.values(DIRS)) {
+    await fs.mkdir(dir, { recursive: true });
+  }
+  if (!(await fileExists(CONFIG_PATH))) {
+    await writeJsonAtomic(CONFIG_PATH, DEFAULT_CONFIG);
+  }
+}
+
+/* ========================= Config ========================= */
+
+/** Must be called inside withLock(CONFIG_PATH). A corrupt file is backed up, never silently discarded. */
+async function loadConfig(warnings?: string[]): Promise<AppConfig> {
+  try {
+    const raw = await readJsonOptional(CONFIG_PATH);
+    return normalizeConfig(raw ?? DEFAULT_CONFIG);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    const backup = `${CONFIG_PATH}.corrupt-${Date.now()}`;
+    await fs.copyFile(CONFIG_PATH, backup).catch(() => undefined);
+    const fresh = normalizeConfig(DEFAULT_CONFIG);
+    await writeJsonAtomic(CONFIG_PATH, fresh);
+    const msg = `config.json 无法解析，原文件已备份为 ${path.basename(backup)}，已重置为默认配置（如需恢复 API Key 请从备份中找回）`;
+    console.warn(msg);
+    warnings?.push(msg);
+    return fresh;
+  }
+}
+
+/** The API key never leaves the server. */
+function publicConfig(config: AppConfig): AppConfig {
+  return { ...config, ai: { ...config.ai, apiKey: '', hasApiKey: Boolean(config.ai.apiKey) } };
+}
+
+/* ========================= Passages / themes / sessions index ========================= */
+
+interface PassageEntry {
+  pack: PassagePack;
+  file: string;
+}
+
+let passageCache: PassageEntry[] | null = null;
+
+const PASSAGE_ID_MAX = 80;
+const PASSAGE_CONFLICT_PREFIX_MAX = 64;
+const PASSAGE_LOAD_MAX = 120;
+const SESSION_FILE_MAX = 136; // 'session-' (8 chars) + 120 <= 136
+
+/** Scans data/passages, validates every pack, and assigns unique, file-system-safe ids (deterministic). */
+async function loadPassageIndex(warnings: string[] = []): Promise<PassageEntry[]> {
+  const used = new Set<string>();
+  const out: PassageEntry[] = [];
+  for (const file of await listJsonFiles(DIRS.passages)) {
+    const base = file.replace(/\.json$/i, '');
+    let raw: unknown;
+    try {
+      raw = await readJsonOptional(path.join(DIRS.passages, file));
+    } catch {
+      warnings.push(`题包 ${file} 无法解析为 JSON，已跳过`);
+      continue;
+    }
+    if (raw === undefined) continue; // removed externally between readdir and read
+    const result = normalizePassage(raw, base);
+    if (!result.ok) {
+      warnings.push(`题包 ${file} 已跳过：${result.error}`);
+      continue;
+    }
+    warnings.push(...result.warnings);
+    const cleanedId = cleanIdChars(result.value.id, PASSAGE_LOAD_MAX);
+    const cleanedBase = cleanIdChars(base, PASSAGE_LOAD_MAX);
+    let id =
+      cleanedId ||
+      cleanedBase ||
+      `passage-${createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
+    if (used.has(idKey(id))) {
+      const altBase = cleanedBase || `file-${createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
+      const maxIdPrefix = Math.max(16, PASSAGE_LOAD_MAX - altBase.length - 1);
+      const idPrefix = id.slice(0, maxIdPrefix).replace(/-+$/, '') || 'passage';
+      const alt = uniqueIn(cleanIdChars(`${idPrefix}-${altBase}`, PASSAGE_LOAD_MAX) || altBase, used);
+      warnings.push(`题包 ${file} 的 ID「${id}」与其他题包重复，本次以「${alt}」载入`);
+      id = alt;
+    }
+    used.add(idKey(id));
+    out.push({ pack: { ...result.value, id }, file });
+  }
+  passageCache = out;
+  return out;
+}
+
+async function getPassageIndex(): Promise<PassageEntry[]> {
+  return passageCache ?? withLock('passages', () => loadPassageIndex());
+}
+
+/** Never overwrites an existing pack: conflicting ids / file names are suffixed. Call inside withLock('passages'). */
+async function savePassageUnique(pack: PassagePack): Promise<PassagePack> {
+  const index = await loadPassageIndex();
+  const used = new Set(index.map((e) => idKey(e.pack.id)));
+  const rawId = sanitizeId(pack.id, 'passage', PASSAGE_ID_MAX);
+  let id = rawId;
+
+  const nextConflictCandidate = () => {
+    const prefix = rawId.slice(0, PASSAGE_CONFLICT_PREFIX_MAX).replace(/-+$/, '') || 'passage';
+    return uniqueIn(`${prefix}-${Date.now().toString(36)}`, used);
+  };
+
+  if (used.has(idKey(id))) {
+    id = nextConflictCandidate();
+  }
+  while (await fileExists(path.join(DIRS.passages, `${id}.json`))) {
+    used.add(idKey(id));
+    id = nextConflictCandidate();
+  }
+  const saved: PassagePack = {
+    ...pack,
+    id,
+    isSeed: undefined, // imported packs are always deletable
+    createdAt: pack.createdAt || new Date().toISOString(),
+  };
+  await writeJsonAtomic(path.join(DIRS.passages, `${id}.json`), saved);
+  passageCache = null;
+  return saved;
+}
+
+interface ThemeEntry {
+  theme: ThemeConfig;
+  file: string;
+}
+
+async function loadThemeIndex(warnings: string[] = []): Promise<ThemeEntry[]> {
+  const used = new Set<string>();
+  const out: ThemeEntry[] = [];
+  for (const file of await listJsonFiles(DIRS.themes)) {
+    let raw: unknown;
+    try {
+      raw = await readJsonOptional(path.join(DIRS.themes, file));
+    } catch {
+      warnings.push(`主题 ${file} 无法解析为 JSON，已跳过`);
+      continue;
+    }
+    if (raw === undefined) continue; // deleted between readdir and read: not an error
+    const result = normalizeTheme(raw);
+    if (!result.ok) {
+      warnings.push(`主题 ${file} 已跳过：${result.error}`);
+      continue;
+    }
+    if (used.has(result.value.id)) {
+      warnings.push(`主题 ${file} 的 ID「${result.value.id}」重复，已跳过`);
+      continue;
+    }
+    used.add(result.value.id);
+    out.push({ theme: result.value, file });
+  }
+  return out;
+}
+
+function sessionFileFor(passageId: string): string {
+  return path.join(DIRS.sessions, `${sanitizeId(`session-${passageId}`, 'session', SESSION_FILE_MAX)}.json`);
+}
+
+async function loadSessions(passageIds: Set<string>): Promise<SessionRecord[]> {
+  const byPassage = new Map<string, SessionRecord>();
+  for (const file of await listJsonFiles(DIRS.sessions)) {
+    let raw: unknown;
+    try {
+      raw = await readJsonOptional(path.join(DIRS.sessions, file));
+    } catch {
+      console.warn(`Session ${file} 无法解析，已跳过`);
+      continue;
+    }
+    const session = normalizeSession(raw);
+    if (!session || !passageIds.has(session.passageId)) continue; // orphan sessions are ignored
+    const existing = byPassage.get(session.passageId);
+    if (!existing || existing.updatedAt < session.updatedAt) byPassage.set(session.passageId, session);
+  }
+  return [...byPassage.values()];
+}
+
+async function deleteSessionsFor(passageId: string): Promise<void> {
+  for (const file of await listJsonFiles(DIRS.sessions)) {
+    const full = path.join(DIRS.sessions, file);
+    await withLock(fileLockKey(full), async () => {
+      try {
+        const raw = (await readJsonOptional(full)) as { passageId?: unknown } | undefined;
+        if (raw && raw.passageId === passageId) await fs.rm(full, { force: true });
+      } catch {
+        // unreadable session files are left untouched
+      }
+    });
+  }
+}
+
+/* ========================= LLM ========================= */
+
+const LLM_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+/** Reads a response body as UTF-8 text, aborting once it exceeds maxBytes. */
+async function readTextCapped(resp: globalThis.Response, maxBytes: number): Promise<string> {
+  const tooLarge = () => new HttpError(502, `大模型接口响应超过 ${Math.round(maxBytes / 1024)} KB 上限，已中止读取`);
+  const declared = Number(resp.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await resp.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (!resp.body) return '';
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
+
 async function callOpenAICompatible(config: AppConfig, systemPrompt: string, userPrompt: string): Promise<string> {
   const baseUrl = (config.ai.baseUrl || '').replace(/\/+$/, '');
   const apiKey = (config.ai.apiKey || '').trim();
   const model = (config.ai.model || '').trim();
   if (!baseUrl || !apiKey || !model) {
-    throw new Error('请先在右上角「设置」中填入大模型 Base URL、API Key 与模型名称（或直接在 Antigravity 对话中生成题包放入 data/passages/）。');
+    throw new HttpError(
+      400,
+      '请先在右上角「设置」中填入大模型 Base URL、API Key 与模型名称（或直接在 Antigravity 对话中生成题包放入 data/passages/）。'
+    );
+  }
+  const urlCheck = validateAiBaseUrl(baseUrl);
+  if (!urlCheck.ok) {
+    throw new HttpError(400, urlCheck.error);
   }
 
-  const resp = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.25,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-  });
-
-  if (!resp.ok) {
-    const errBody = await resp.text();
-    throw new Error(`大模型接口返回错误 (${resp.status}): ${errBody.slice(0, 240)}`);
+  let resp: globalThis.Response;
+  let data: unknown;
+  try {
+    resp = await fetch(`${urlCheck.url}/chat/completions`, {
+      method: 'POST',
+      // Never follow redirects: a 307/308 would re-send the prompt (and bypass the https-only
+      // Base URL policy) to whatever host the upstream names.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      await resp.body?.cancel().catch(() => undefined);
+      throw new HttpError(
+        502,
+        `大模型接口返回重定向 (${resp.status}${location ? ` → ${location.slice(0, 120)}` : ''})，出于安全考虑不会自动跟随，请把 Base URL 改为最终地址`
+      );
+    }
+    if (!resp.ok) {
+      const errBody = await readTextCapped(resp, 64 * 1024).catch(() => '');
+      throw new HttpError(502, `大模型接口返回错误 (${resp.status}): ${errBody.slice(0, 240)}`);
+    }
+    const text = await readTextCapped(resp, LLM_MAX_RESPONSE_BYTES);
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new HttpError(502, '大模型接口返回的不是合法 JSON（请确认 Base URL 指向 OpenAI 兼容的 /v1 地址）');
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    const name = (err as Error)?.name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new HttpError(504, `大模型接口超过 ${LLM_TIMEOUT_MS / 1000} 秒未响应，请稍后重试或更换模型`);
+    }
+    throw new HttpError(502, `无法连接大模型接口：${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const data = (await resp.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error('大模型返回内容为空');
+  const root =
+    typeof data === 'object' && data !== null && !Array.isArray(data)
+      ? (data as { choices?: unknown })
+      : null;
+  const firstChoice = Array.isArray(root?.choices)
+    ? (root.choices[0] as { message?: { content?: unknown } } | undefined)
+    : undefined;
+  const content = firstChoice?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new HttpError(502, '大模型返回内容为空');
   }
   return content;
 }
 
+/* ========================= App ========================= */
+
+type AsyncHandler = (req: Request, res: Response) => Promise<void>;
+const route =
+  (fn: AsyncHandler) =>
+  (req: Request, res: Response): void => {
+    fn(req, res).catch((err) => {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status >= 500) console.error(err);
+      if (!res.headersSent) {
+        res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    });
+  };
+
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+
+app.use((req, res, next) => {
+  const host = (req.headers.host || '').toLowerCase();
+  if (!ALLOWED_HOSTS.has(host)) {
+    res.status(403).json({ error: `拒绝访问：非本机 Host（${host || '空'}）` });
+    return;
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined && !ALLOWED_ORIGINS.has(origin)) {
+    res.status(403).json({ error: '拒绝访问：跨站请求' });
+    return;
+  }
+  if (req.path.startsWith('/api') && req.headers['sec-fetch-site'] === 'cross-site') {
+    res.status(403).json({ error: '拒绝访问：跨站请求' });
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '5mb' }));
 
-app.get('/api/bootstrap', async (_req, res) => {
-  try {
-    await ensureDirs();
-    const [config, archetypes, emotions, themes, passages, sessions] = await Promise.all([
-      readJsonFile<AppConfig>(CONFIG_PATH, DEFAULT_CONFIG),
-      readJsonFile<ArchetypeItem[]>(path.join(DIRS.dictionaries, 'archetypes_9plus6.json'), []),
-      readJsonFile<EmotionUmbrella[]>(path.join(DIRS.dictionaries, 'emotions_8umbrellas.json'), []),
-      readJsonDir<ThemeConfig>(DIRS.themes),
-      readJsonDir<PassagePack>(DIRS.passages),
-      readJsonDir<SessionRecord>(DIRS.sessions),
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get(
+  '/api/bootstrap',
+  route(async (_req, res) => {
+    const warnings: string[] = [];
+    const config = await withLock(fileLockKey(CONFIG_PATH), () => loadConfig(warnings));
+
+    const readDict = async <T>(file: string, label: string): Promise<T[]> => {
+      try {
+        const raw = await readJsonOptional(path.join(DIRS.dictionaries, file));
+        if (raw === undefined) {
+          warnings.push(`缺少词典文件 ${file}（${label}）`);
+          return [];
+        }
+        if (!Array.isArray(raw)) throw new Error('not an array');
+        return raw.filter((x) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string') as T[];
+      } catch {
+        warnings.push(`词典文件 ${file}（${label}）无法解析`);
+        return [];
+      }
+    };
+
+    const [archetypes, rawEmotions, themeIndex, passageIndex] = await Promise.all([
+      readDict<ArchetypeItem>('archetypes_9plus6.json', '母题'),
+      readDict<EmotionUmbrella>('emotions_8umbrellas.json', '情绪大伞'),
+      withLock('themes', () => loadThemeIndex(warnings)),
+      withLock('passages', () => loadPassageIndex(warnings)),
     ]);
-    res.json({ config: { ...DEFAULT_CONFIG, ...config }, archetypes, emotions, themes, passages, sessions });
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+    const emotions = rawEmotions.map((u) => ({
+      ...u,
+      subEmotions: Array.isArray(u.subEmotions) ? u.subEmotions.filter((s) => s && typeof s.word === 'string') : [],
+    }));
+    const passages = passageIndex.map((e) => e.pack);
+    const sessions = await loadSessions(new Set(passages.map((p) => p.id)));
 
-app.put('/api/config', async (req, res) => {
-  try {
-    await ensureDirs();
-    const current = await readJsonFile<AppConfig>(CONFIG_PATH, DEFAULT_CONFIG);
-    const next: AppConfig = {
-      ...current,
-      ...req.body,
-      ai: {
-        ...current.ai,
-        ...(req.body.ai || {}),
-      },
-    };
-    await fs.writeFile(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf-8');
-    res.json(next);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+    res.json({
+      config: publicConfig(config),
+      archetypes,
+      emotions,
+      themes: themeIndex.map((e) => e.theme),
+      passages,
+      sessions,
+      warnings,
+    });
+  })
+);
 
-app.post('/api/themes', async (req, res) => {
-  try {
-    await ensureDirs();
-    const theme = req.body as ThemeConfig;
-    if (!theme?.id || !theme?.name) {
-      res.status(400).json({ error: '缺少主题 ID 或名称' });
-      return;
-    }
-    const safeId = sanitizeId(theme.id);
-    const saved: ThemeConfig = { ...theme, id: safeId };
-    await fs.writeFile(path.join(DIRS.themes, `${safeId}.json`), JSON.stringify(saved, null, 2), 'utf-8');
+app.put(
+  '/api/config',
+  route(async (req, res) => {
+    const next = await withLock(fileLockKey(CONFIG_PATH), async () => {
+      const current = await loadConfig();
+      const updated = applyConfigPatch(current, req.body);
+      if (updated.ai.baseUrl) {
+        const urlCheck = validateAiBaseUrl(updated.ai.baseUrl);
+        if (!urlCheck.ok) {
+          throw new HttpError(400, urlCheck.error);
+        }
+      }
+      await writeJsonAtomic(CONFIG_PATH, updated);
+      return updated;
+    });
+    res.json(publicConfig(next));
+  })
+);
+
+app.post(
+  '/api/themes',
+  route(async (req, res) => {
+    const result = normalizeTheme(req.body);
+    if (!result.ok) throw new HttpError(400, result.error);
+    const id = sanitizeId(result.value.id, 'theme');
+
+    const saved = await withLock('themes', async () => {
+      const index = await loadThemeIndex();
+      const existing = index.find((e) => e.theme.id === id);
+      if (existing?.theme.isBuiltIn) {
+        throw new HttpError(400, `「${id}」是内置预设主题的 ID，不能覆盖，请换一个主题 ID`);
+      }
+      let file = existing?.file ?? `${id}.json`;
+      if (!existing && (await fileExists(path.join(DIRS.themes, file)))) {
+        file = `${id}-${Date.now().toString(36)}.json`; // never clobber an unreadable / foreign file
+      }
+      const theme: ThemeConfig = { ...result.value, id, isBuiltIn: undefined };
+      await writeJsonAtomic(path.join(DIRS.themes, file), theme);
+      return theme;
+    });
     res.json(saved);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+  })
+);
 
-app.delete('/api/themes/:id', async (req, res) => {
-  try {
-    const safeId = sanitizeId(req.params.id);
-    const targetPath = path.join(DIRS.themes, `${safeId}.json`);
-    const existing = await readJsonFile<ThemeConfig | null>(targetPath, null);
-    if (existing?.isBuiltIn) {
-      res.status(400).json({ error: '内置预设主题不可删除，您可以克隆新建自定义主题' });
-      return;
-    }
-    await fs.unlink(targetPath);
+app.delete(
+  '/api/themes/:id',
+  route(async (req, res) => {
+    await withLock('themes', async () => {
+      const index = await loadThemeIndex();
+      const entry = index.find((e) => e.theme.id === req.params.id);
+      if (!entry) throw new HttpError(404, '主题不存在或已被删除');
+      if (entry.theme.isBuiltIn) {
+        throw new HttpError(400, '内置预设主题不可删除，您可以克隆新建自定义主题');
+      }
+      await fs.unlink(path.join(DIRS.themes, entry.file));
+    });
     res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+  })
+);
 
-app.post('/api/passages', async (req, res) => {
-  try {
-    await ensureDirs();
-    const pack = req.body as PassagePack;
-    if (!pack?.title || !Array.isArray(pack?.paragraphs)) {
-      res.status(400).json({ error: '题包格式不完整，需包含标题与段落列表' });
-      return;
-    }
-    const safeId = sanitizeId(pack.id || `passage-${Date.now()}`);
-    const saved: PassagePack = {
-      ...pack,
-      id: safeId,
-      createdAt: pack.createdAt || new Date().toISOString(),
-    };
-    await fs.writeFile(path.join(DIRS.passages, `${safeId}.json`), JSON.stringify(saved, null, 2), 'utf-8');
+app.post(
+  '/api/passages',
+  route(async (req, res) => {
+    const result = normalizePassage(req.body, `passage-${Date.now().toString(36)}`);
+    if (!result.ok) throw new HttpError(400, `题包格式不完整：${result.error}`);
+    const saved = await withLock('passages', () => savePassageUnique(result.value));
     res.json(saved);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+  })
+);
 
-app.delete('/api/passages/:id', async (req, res) => {
-  try {
-    const safeId = sanitizeId(req.params.id);
-    const targetPath = path.join(DIRS.passages, `${safeId}.json`);
-    await fs.unlink(targetPath);
+app.delete(
+  '/api/passages/:id',
+  route(async (req, res) => {
+    const id = req.params.id;
+    await withLock('passages', async () => {
+      const index = await loadPassageIndex();
+      const entry = index.find((e) => e.pack.id === id);
+      if (!entry) throw new HttpError(404, '篇目不存在或已被删除');
+      if (entry.pack.isSeed) throw new HttpError(400, '内置种子篇目不可删除');
+      await fs.unlink(path.join(DIRS.passages, entry.file));
+      passageCache = null;
+      await deleteSessionsFor(id);
+    });
     res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+  })
+);
 
-app.put('/api/sessions/:id', async (req, res) => {
-  try {
-    await ensureDirs();
-    const safeId = sanitizeId(req.params.id);
-    const session: SessionRecord = {
-      ...(req.body as SessionRecord),
-      id: safeId,
-      updatedAt: new Date().toISOString(),
-    };
-    await fs.writeFile(path.join(DIRS.sessions, `${safeId}.json`), JSON.stringify(session, null, 2), 'utf-8');
+app.put(
+  '/api/sessions/:passageId',
+  route(async (req, res) => {
+    const passageId = req.params.passageId;
+    const normalized = normalizeSession(req.body, passageId);
+    if (!normalized) throw new HttpError(400, '会话数据格式错误');
+    const session = await withLock('passages', async () => {
+      const index = passageCache ?? (await loadPassageIndex());
+      if (!index.some((e) => e.pack.id === passageId)) {
+        throw new HttpError(404, '篇目不存在（可能已被删除），本次进度未保存');
+      }
+      const nextSession: SessionRecord = {
+        ...normalized,
+        id: `session-${passageId}`,
+        updatedAt: new Date().toISOString(),
+      };
+      const file = sessionFileFor(passageId);
+      await withLock(fileLockKey(file), () => writeJsonAtomic(file, nextSession));
+      return nextSession;
+    });
     res.json(session);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+  })
+);
 
-app.post('/api/ai/parse-passage', async (req, res) => {
-  try {
-    await ensureDirs();
-    const config = await readJsonFile<AppConfig>(CONFIG_PATH, DEFAULT_CONFIG);
-    const { title, author, gradeLevel, genreLight, rawText, rawQuestions } = req.body as {
-      title: string;
-      author?: string;
-      gradeLevel: PassagePack['gradeLevel'];
-      genreLight: PassagePack['genreLight'];
-      rawText: string;
-      rawQuestions: string;
-    };
+app.post(
+  '/api/ai/parse-passage',
+  route(async (req, res) => {
+    const config = await withLock(fileLockKey(CONFIG_PATH), () => loadConfig());
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const asStr = (v: unknown) => (typeof v === 'string' ? v : '');
+    const title = asStr(body.title);
+    const author = asStr(body.author);
+    const gradeLevel = asStr(body.gradeLevel);
+    const genreLight = asStr(body.genreLight);
+    const rawText = asStr(body.rawText);
+    const rawQuestions = asStr(body.rawQuestions);
 
-    if (!rawText?.trim()) {
-      res.status(400).json({ error: '请粘贴阅读原文内容' });
-      return;
+    if (!rawText.trim()) {
+      throw new HttpError(400, '请粘贴阅读原文内容');
     }
 
     const systemPrompt = `你是国内顶尖初中语文教研员与“文学批评五步法”本土化专家。
@@ -272,7 +689,9 @@ app.post('/api/ai/parse-passage', async (req, res) => {
   古诗词B面：B1(忧国报国与边塞豪情), B2(羁旅漂泊与游子乡愁), B3(友人送别与知音劝勉), B4(山水田园与闲适淡泊), B5(逆境突围与登高哲思), B6(咏史怀古与兴亡沧桑)
 - 核心情绪大伞 ID 必须从 U1..U8 中选择：
   U1(欣喜·期盼·豪迈), U2(感动·爱敬·悲悯), U3(悲伤·失落·愧悔), U4(怀念·眷恋·孤寂), U5(焦虑·纠结·惊惧), U6(惊叹·震撼·敬畏), U7(反感·愤怒·讽刺), U8(宁静·闲适·旷达)
-- rubricPoints 必须按体制内“外壳保底(shell) + 事实还原(step1) + 选词深意(step5) + 细分情绪(step4) + 母题升华(step2)”拆解出清晰且不直接剧透原句答案的检核提示 criterionHint。
+- rubricPoints 必须按体制内“外壳保底(shell) + 事实还原(step1) + 选词深意(step5) + 细分情绪(step4) + 母题升华(step2)”拆解出清晰且不直接剧透原句答案的检核提示 criterionHint。stepTag 只能取 shell / step1 / step2 / step4 / step5。
+- genreLight 只能取 green-prose / green-poetry / yellow-classical / red-nonliterary；lens 只能取 swap-compare / daily-assoc / contrast-tension；type 只能取 summary / appreciation / meaning / psychology / character / function。
+- paragraphs 的 index 从 1 开始连续编号；所有 paraIndex / targetParaIndices / evidenceParaIndex 必须指向存在的段落。
 - 如果用户未提供题目，请根据中考命题规范自动命制 2 道高质量核心主观题（如词句赏析题 + 深层含义/情感探究题）。
 
 JSON 结构模板：
@@ -329,36 +748,49 @@ ${rawText}
 ${rawQuestions || '（请自动命制2道核心主观题）'}`;
 
     const rawReply = await callOpenAICompatible(config, systemPrompt, userPrompt);
-    const parsed = JSON.parse(extractJsonObject(rawReply)) as PassagePack;
-    const safeId = sanitizeId(`custom-${Date.now()}`);
-    const saved: PassagePack = {
-      ...parsed,
-      id: safeId,
-      title: parsed.title || title || '新导入篇目',
-      gradeLevel: parsed.gradeLevel || gradeLevel || '6年级',
-      genreLight: parsed.genreLight || genreLight || 'green-prose',
-      createdAt: new Date().toISOString(),
-    };
+    const parsed = parseLlmJson(rawReply);
+    const parsedObj = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<string, unknown>;
+    // The user's explicit form input wins; LLM values are used only when they are valid / non-blank.
+    const firstNonBlank = (...vals: unknown[]) =>
+      vals.find((v): v is string => typeof v === 'string' && v.trim() !== '')?.trim();
+    const firstOf = <T extends string>(list: readonly T[], ...vals: unknown[]) =>
+      vals.find((v): v is T => (list as readonly unknown[]).includes(v));
+    const result = normalizePassage(
+      {
+        ...parsedObj,
+        title: firstNonBlank(title, parsedObj.title) ?? '新导入篇目',
+        gradeLevel: firstOf(GRADE_LEVELS, gradeLevel, parsedObj.gradeLevel),
+        genreLight: firstOf(GENRE_LIGHTS, genreLight, parsedObj.genreLight),
+        author: firstNonBlank(author, parsedObj.author),
+        createdAt: new Date().toISOString(),
+      },
+      'custom'
+    );
+    if (!result.ok) throw new HttpError(502, `AI 返回的题包结构不完整：${result.error}，请重试`);
+    if (result.value.questions.length === 0) throw new HttpError(502, 'AI 返回的题包没有可用的题目，请重试');
 
-    await fs.writeFile(path.join(DIRS.passages, `${safeId}.json`), JSON.stringify(saved, null, 2), 'utf-8');
+    const saved = await withLock('passages', () =>
+      savePassageUnique({ ...result.value, id: `custom-${Date.now()}` })
+    );
     res.json(saved);
-  } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
-  }
-});
+  })
+);
 
-app.post('/api/ai/diagnose-answer', async (req, res) => {
-  try {
-    const config = await readJsonFile<AppConfig>(CONFIG_PATH, DEFAULT_CONFIG);
-    const { passageTitle, question, initialAnswer } = req.body as {
-      passageTitle: string;
-      question: PassageQuestion;
-      initialAnswer: string;
-    };
+app.post(
+  '/api/ai/diagnose-answer',
+  route(async (req, res) => {
+    const config = await withLock(fileLockKey(CONFIG_PATH), () => loadConfig());
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const passageTitle = typeof body.passageTitle === 'string' ? body.passageTitle : '';
+    const initialAnswer = typeof body.initialAnswer === 'string' ? body.initialAnswer.trim() : '';
+    const question = normalizeQuestion(body.question, 0, null, new Set());
+    if (!question || question.rubricPoints.length === 0) throw new HttpError(400, '题目数据不完整（缺少题干或采分点）');
+    if (!initialAnswer) throw new HttpError(400, '请先填写初答');
 
     const systemPrompt = `你是温和而敏锐的初中语文苏格拉底阅读教练。
 请对照题目的 rubricPoints（采分点列表），诊断六年级学生的“初答”命中了哪些采分点 ID，漏掉了哪些采分点 ID，并给出 1-2 句启发式补漏追问（socraticHint）。
 【铁律】：绝不允许直接把标准答案原句写出来让学生照抄！只能点出他漏掉了哪一步（如漏了手法外壳、把情绪只写成了笼统的难过/喜爱、用了“生动形象”套话却没解释选词原因），并用提问引导他自己写出“二次升格版”。
+hitRubricIds 只能包含采分点列表中出现过的 id。
 仅输出如下合法 JSON：
 {
   "hitRubricIds": ["r1"],
@@ -372,35 +804,59 @@ app.post('/api/ai/diagnose-answer', async (req, res) => {
 学生的初答：${initialAnswer}`;
 
     const rawReply = await callOpenAICompatible(config, systemPrompt, userPrompt);
-    const parsed = JSON.parse(extractJsonObject(rawReply)) as {
-      hitRubricIds: string[];
-      socraticHint: string;
-    };
-    res.json(parsed);
-  } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
-  }
+    const diagnosis = normalizeDiagnosis(
+      parseLlmJson(rawReply),
+      question.rubricPoints.map((r) => r.id)
+    );
+    res.json(diagnosis);
+  })
+);
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: '接口不存在' });
 });
 
 // Serve built frontend in production/start mode
 app.use(express.static(DIST_DIR));
-app.get('*', async (req, res, next) => {
-  if (req.path.startsWith('/api')) {
-    next();
-    return;
-  }
-  try {
-    const indexHtml = path.join(DIST_DIR, 'index.html');
-    await fs.access(indexHtml);
+app.get('*', async (_req, res) => {
+  const indexHtml = path.join(DIST_DIR, 'index.html');
+  if (await fileExists(indexHtml)) {
     res.sendFile(indexHtml);
-  } catch {
+  } else {
     res.status(200).send('前端尚未构建，请运行 npm run dev 或 npm run build。');
   }
 });
 
-const PORT = Number(process.env.PORT) || 3721;
-ensureDirs().then(() => {
-  app.listen(PORT, '127.0.0.1', () => {
-    console.log(`[yuwen-reading-forge] Local server listening at http://127.0.0.1:${PORT}`);
-  });
+// Body-parser & any other sync errors → JSON
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const e = err as { type?: string; status?: number; message?: string };
+  if (e?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: '请求体不是合法 JSON' });
+    return;
+  }
+  if (e?.type === 'entity.too.large') {
+    res.status(413).json({ error: '请求体过大（上限 5MB）' });
+    return;
+  }
+  console.error(err);
+  res.status(e?.status && e.status >= 400 ? e.status : 500).json({ error: e?.message || String(err) });
 });
+
+ensureDirs()
+  .then(() => {
+    const server = app.listen(PORT, '127.0.0.1', () => {
+      console.log(`[yuwen-reading-forge] Local server listening at http://127.0.0.1:${PORT}`);
+    });
+    server.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+        console.error(`[yuwen-reading-forge] 端口 ${PORT} 已被占用：可能已有一个实例在运行，或设置环境变量 PORT 换用其他端口。`);
+      } else {
+        console.error('[yuwen-reading-forge] 服务启动失败：', err);
+      }
+      process.exit(1);
+    });
+  })
+  .catch((err) => {
+    console.error('[yuwen-reading-forge] 初始化数据目录失败：', err);
+    process.exit(1);
+  });

@@ -142,6 +142,8 @@ export interface TextAnnotationMark {
   text: string;
   markType: 'fact' | 'turn' | 'word';
   createdAt: string;
+  /** Char offset of the marked text inside the paragraph's raw text (pins the exact occurrence). */
+  startOffset?: number;
 }
 
 export interface SelectedSubEmotion {
@@ -158,6 +160,8 @@ export interface Step5ProbeRecord {
   paraIndex?: number;
   lens: WordLens;
   note: string;
+  /** Mark that created this probe (★ 送第5步抠词), if any. */
+  sourceMarkId?: string;
 }
 
 export interface QuestionAttempt {
@@ -204,6 +208,8 @@ export interface AppConfig {
     baseUrl: string;
     apiKey: string;
     model: string;
+    /** Returned by the server instead of the real key (the key itself is never sent to the browser). */
+    hasApiKey?: boolean;
   };
 }
 
@@ -214,4 +220,5 @@ export interface BootstrapPayload {
   themes: ThemeConfig[];
   passages: PassagePack[];
   sessions: SessionRecord[];
+  warnings?: string[];
 }

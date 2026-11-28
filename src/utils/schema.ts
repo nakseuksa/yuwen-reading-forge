@@ -1,0 +1,569 @@
+/**
+ * Shared runtime normalization / validation for every persisted data shape.
+ * Used by the server (on every read & write) and by the client (defensive).
+ * Pure TypeScript: no DOM or Node APIs.
+ */
+import type {
+  AppConfig,
+  GenreLight,
+  ParentGuide,
+  PassagePack,
+  PassageParagraph,
+  PassageQuestion,
+  QuestionAttempt,
+  QuestionType,
+  RubricPoint,
+  ScaffoldLevel,
+  SelectedSubEmotion,
+  SessionRecord,
+  Step5ProbeRecord,
+  StepTag,
+  TextAnnotationMark,
+  ThemeConfig,
+  WordLens,
+} from '../types';
+
+export const GENRE_LIGHTS: readonly GenreLight[] = ['green-prose', 'green-poetry', 'yellow-classical', 'red-nonliterary'];
+export const GRADE_LEVELS: readonly PassagePack['gradeLevel'][] = ['6年级', '7年级', '8年级', '9年级'];
+export const QUESTION_TYPES: readonly QuestionType[] = ['summary', 'appreciation', 'meaning', 'psychology', 'character', 'function'];
+export const WORD_LENSES: readonly WordLens[] = ['swap-compare', 'daily-assoc', 'contrast-tension'];
+export const STEP_TAGS: readonly StepTag[] = ['shell', 'step1', 'step2', 'step4', 'step5'];
+export const SCAFFOLD_LEVELS: readonly ScaffoldLevel[] = ['L1', 'L2', 'L3'];
+const PERSPECTIVES = ['character', 'author'] as const;
+const MARK_TYPES = ['fact', 'turn', 'word'] as const;
+const CORNER_STYLES = ['ornate-gold', 'classic-line', 'minimal-round'] as const;
+const BADGE_STYLES = ['wax-seal', 'ink-stamp', 'modern-pill'] as const;
+
+export const FONT_SIZE_RANGE = { min: 15, max: 26 } as const;
+export const LEFT_PANE_RANGE = { min: 30, max: 68 } as const;
+
+export const DEFAULT_CONFIG: AppConfig = {
+  activeThemeId: 'hogwarts-parchment',
+  defaultScaffoldLevel: 'L1',
+  readingFontSize: 19,
+  leftPaneWidthPercent: 46,
+  ai: {
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKey: '',
+    model: 'deepseek/deepseek-chat',
+  },
+};
+
+export const DEFAULT_THEME_FONTS: ThemeConfig['fonts'] = {
+  reading: "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+  ui: "'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+  heading: "Georgia, 'Noto Serif SC', 'Songti SC', serif",
+};
+
+export const DEFAULT_THEME_COLORS: ThemeConfig['colors'] = {
+  appBg: '#1B130E',
+  topBarBg: '#281912',
+  topBarText: '#F3E5C8',
+  leftPaperBg: '#F4EBD4',
+  leftPaperText: '#2A1F16',
+  rightPanelBg: '#EAE0C8',
+  cardBg: '#FAF4E6',
+  cardBorder: '#C9B184',
+  textPrimary: '#2A1F16',
+  textMuted: '#6B5744',
+  accentPrimary: '#7A1216',
+  accentGold: '#B6862C',
+  markFact: '#1B4F72',
+  markTurn: '#C05621',
+  markWord: '#6C1D5F',
+};
+
+/* ------------------------------ primitives ------------------------------ */
+
+export type NormalizeResult<T> = { ok: true; value: T; warnings: string[] } | { ok: false; error: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, fb = ''): string =>
+  typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : fb;
+const num = (v: unknown, fb: number): number => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : fb;
+};
+const posInt = (v: unknown): number | undefined => {
+  const n = num(v, NaN);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+};
+const bool = (v: unknown, fb = false): boolean => (typeof v === 'boolean' ? v : fb);
+const oneOf = <T extends string>(v: unknown, list: readonly T[], fb: T): T =>
+  (list as readonly unknown[]).includes(v) ? (v as T) : fb;
+const strArr = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map((x) => str(x).trim()).filter(Boolean) : [];
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+function uniqueId(base: string, used: Set<string>): string {
+  let id = base;
+  let n = 2;
+  while (used.has(id)) id = `${base}-${n++}`;
+  used.add(id);
+  return id;
+}
+
+/** Safe own-property lookup; prevents prototype keys like "toString" or "constructor" from resolving. */
+export function ownGet<T>(rec: Record<string, T> | null | undefined, key: string): T | undefined {
+  if (!rec || !Object.prototype.hasOwnProperty.call(rec, key)) return undefined;
+  return rec[key];
+}
+
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+let uidCounter = 0;
+export function makeUid(prefix: string): string {
+  uidCounter = (uidCounter + 1) % 1_000_000;
+  return `${prefix}-${Date.now().toString(36)}-${uidCounter.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function defaultGenreLabel(light: GenreLight): string {
+  switch (light) {
+    case 'green-poetry':
+      return '古诗词鉴赏';
+    case 'yellow-classical':
+      return '文言文阅读';
+    case 'red-nonliterary':
+      return '非文学实用文本';
+    default:
+      return '现代文文学类';
+  }
+}
+
+export function normalizeStepTag(v: unknown): StepTag {
+  if ((STEP_TAGS as readonly unknown[]).includes(v)) return v as StepTag;
+  if (v === 'step3') return 'step4'; // step 3/4 share one card
+  return 'shell';
+}
+
+/* ------------------------------ passages ------------------------------ */
+
+export function normalizeQuestion(
+  raw: unknown,
+  index: number,
+  paraIndexSet: Set<number> | null,
+  usedIds: Set<string>
+): PassageQuestion | null {
+  if (!isObj(raw)) return null;
+  const stem = str(raw.stem).trim();
+  if (!stem) return null;
+
+  const usedRubric = new Set<string>();
+  const rubricPoints: RubricPoint[] = arr(raw.rubricPoints)
+    .filter(isObj)
+    .filter((r) => str(r.criterionHint).trim())
+    .map((r, j) => ({
+      id: uniqueId(str(r.id).trim() || `r${j + 1}`, usedRubric),
+      stepTag: normalizeStepTag(r.stepTag),
+      score: Math.max(0, num(r.score, 1)),
+      criterionHint: str(r.criterionHint).trim(),
+    }));
+  const rubricSum = rubricPoints.reduce((s, r) => s + r.score, 0);
+
+  const targets = arr(raw.targetParaIndices)
+    .map(posInt)
+    .filter((n): n is number => n !== undefined && (!paraIndexSet || paraIndexSet.has(n)));
+
+  return {
+    // "__proto__" is rejected: question ids are used as keys of session.questionAttempts.
+    id: uniqueId((str(raw.id).trim() !== '__proto__' && str(raw.id).trim()) || `q${index + 1}`, usedIds),
+    type: oneOf(raw.type, QUESTION_TYPES, 'appreciation'),
+    score: Math.max(0, num(raw.score, rubricSum)),
+    stem,
+    targetParaIndices: [...new Set(targets)],
+    formulaHint: str(raw.formulaHint),
+    rubricPoints,
+    modelAnswer: str(raw.modelAnswer),
+    modelAnswerBreakdown: arr(raw.modelAnswerBreakdown)
+      .filter(isObj)
+      .map((b) => ({ tag: str(b.tag), stepTag: normalizeStepTag(b.stepTag), text: str(b.text) }))
+      .filter((b) => b.text.trim()),
+  };
+}
+
+export function normalizePassage(raw: unknown, fallbackId: string): NormalizeResult<PassagePack> {
+  if (!isObj(raw)) return { ok: false, error: '题包不是合法的 JSON 对象' };
+  const warnings: string[] = [];
+
+  const title = str(raw.title).trim();
+  if (!title) return { ok: false, error: '题包缺少标题 title' };
+
+  const rawParas = arr(raw.paragraphs)
+    .map((p) => (typeof p === 'string' ? { text: p } : p))
+    .filter(isObj)
+    .filter((p) => str(p.text).trim());
+  if (rawParas.length === 0) return { ok: false, error: '题包段落 paragraphs 为空或格式错误（需为 {index, text} 数组）' };
+
+  const declared = rawParas.map((p) => posInt(p.index));
+  const indicesValid =
+    declared.every((n) => n !== undefined) && new Set(declared).size === declared.length;
+  if (!indicesValid) warnings.push(`《${title}》段落序号缺失或重复，已按顺序重新编号`);
+
+  const paragraphs: PassageParagraph[] = rawParas.map((p, i) => {
+    const annotations = arr(p.annotations)
+      .filter(isObj)
+      .map((a) => ({ word: str(a.word).trim(), note: str(a.note) }))
+      .filter((a) => a.word);
+    return {
+      index: indicesValid ? (declared[i] as number) : i + 1,
+      text: str(p.text),
+      ...(annotations.length > 0 ? { annotations } : {}),
+    };
+  });
+  const paraSet = new Set(paragraphs.map((p) => p.index));
+  const paraOrZero = (v: unknown) => {
+    const n = posInt(v);
+    return n !== undefined && paraSet.has(n) ? n : 0;
+  };
+
+  const genreLight = oneOf(raw.genreLight, GENRE_LIGHTS, 'green-prose');
+  const pg = isObj(raw.parentGuide) ? raw.parentGuide : {};
+  const glossary = Array.isArray(pg.classicalGlossary)
+    ? pg.classicalGlossary
+        .filter(isObj)
+        .map((g) => ({ word: str(g.word).trim(), meaning: str(g.meaning) }))
+        .filter((g) => g.word)
+    : undefined;
+
+  const parentGuide: ParentGuide = {
+    step1Facts: strArr(pg.step1Facts),
+    pitfallAlert: str(pg.pitfallAlert),
+    step2ArchetypeIds: strArr(pg.step2ArchetypeIds),
+    step2ExperienceNote: str(pg.step2ExperienceNote),
+    step3UmbrellaIds: strArr(pg.step3UmbrellaIds),
+    step4SubEmotions: arr(pg.step4SubEmotions)
+      .filter(isObj)
+      .map((s) => ({
+        word: str(s.word).trim(),
+        perspective: oneOf(s.perspective, PERSPECTIVES, 'character'),
+        evidenceParaIndex: paraOrZero(s.evidenceParaIndex),
+        evidenceQuote: str(s.evidenceQuote),
+      }))
+      .filter((s) => s.word),
+    step5KeyWords: arr(pg.step5KeyWords)
+      .filter(isObj)
+      .map((k) => ({
+        word: str(k.word).trim(),
+        paraIndex: paraOrZero(k.paraIndex),
+        lens: oneOf(k.lens, WORD_LENSES, 'swap-compare'),
+        analysis: str(k.analysis),
+      }))
+      .filter((k) => k.word),
+    socraticPrompts: strArr(pg.socraticPrompts),
+    ...(glossary && glossary.length > 0 ? { classicalGlossary: glossary } : {}),
+  };
+
+  const usedQ = new Set<string>();
+  const rawQuestions = arr(raw.questions);
+  const questions = rawQuestions
+    .map((q, i) => normalizeQuestion(q, i, paraSet, usedQ))
+    .filter((q): q is PassageQuestion => q !== null);
+  if (questions.length < rawQuestions.length) {
+    warnings.push(`《${title}》有 ${rawQuestions.length - questions.length} 道题缺少题干，已忽略`);
+  }
+
+  const value: PassagePack = {
+    id: str(raw.id).trim() || fallbackId,
+    title,
+    author: str(raw.author).trim() || undefined,
+    dynastyOrPeriod: str(raw.dynastyOrPeriod).trim() || undefined,
+    gradeLevel: oneOf(raw.gradeLevel, GRADE_LEVELS, '6年级'),
+    genreLight,
+    genreLabel: str(raw.genreLabel).trim() || defaultGenreLabel(genreLight),
+    isSeed: raw.isSeed === true ? true : undefined,
+    createdAt: str(raw.createdAt) || undefined,
+    paragraphs,
+    parentGuide,
+    questions,
+  };
+  return { ok: true, value, warnings };
+}
+
+/* ------------------------------ sessions ------------------------------ */
+
+export function createEmptySession(passageId: string): SessionRecord {
+  return {
+    id: `session-${passageId}`,
+    passageId,
+    updatedAt: new Date().toISOString(),
+    marks: [],
+    examQuickAnchor: '',
+    step1Slices: '',
+    step1VerifiedZeroHallucination: false,
+    step1UnlockedNext: false,
+    step2BlindGuess: '',
+    step2SelectedIds: [],
+    step2CustomNote: '',
+    step2UnlockedNext: false,
+    step3SelectedUmbrellaIds: [],
+    step4BlindGuess: '',
+    step4SelectedEmotions: [],
+    step4CompositeDraft: '',
+    step4UnlockedNext: false,
+    step5Probes: [],
+    step5UnlockedNext: false,
+    questionAttempts: {},
+  };
+}
+
+export function createDefaultAttempt(questionId: string): QuestionAttempt {
+  return {
+    questionId,
+    selectedForPractice: true,
+    initialAnswer: '',
+    initialSubmitted: false,
+    hitRubricIds: [],
+    upgradedAnswer: '',
+    upgradeCompleted: false,
+    needsReviewFlag: false,
+  };
+}
+
+function normalizeAttempt(questionId: string, raw: unknown): QuestionAttempt {
+  const base = createDefaultAttempt(questionId);
+  if (!isObj(raw)) return base;
+  const hint = str(raw.aiSocraticHint);
+  return {
+    questionId,
+    selectedForPractice: bool(raw.selectedForPractice, true),
+    initialAnswer: str(raw.initialAnswer),
+    initialSubmitted: bool(raw.initialSubmitted),
+    hitRubricIds: [...new Set(strArr(raw.hitRubricIds))],
+    ...(hint ? { aiSocraticHint: hint } : {}),
+    upgradedAnswer: str(raw.upgradedAnswer),
+    upgradeCompleted: bool(raw.upgradeCompleted),
+    needsReviewFlag: bool(raw.needsReviewFlag),
+  };
+}
+
+export function normalizeSession(raw: unknown, passageIdOverride?: string): SessionRecord | null {
+  if (!isObj(raw)) return null;
+  const passageId = passageIdOverride || str(raw.passageId).trim();
+  if (!passageId) return null;
+  const base = createEmptySession(passageId);
+
+  const usedMarks = new Set<string>();
+  const marks: TextAnnotationMark[] = arr(raw.marks)
+    .filter(isObj)
+    .filter((m) => str(m.text).trim())
+    .map((m, i) => {
+      const off = num(m.startOffset, NaN);
+      return {
+        id: uniqueId(str(m.id).trim() || `m-legacy-${i}`, usedMarks),
+        paraIndex: num(m.paraIndex, 0),
+        text: str(m.text),
+        markType: oneOf(m.markType, MARK_TYPES, 'fact'),
+        createdAt: str(m.createdAt) || base.updatedAt,
+        ...(Number.isInteger(off) && off >= 0 ? { startOffset: off } : {}),
+      };
+    });
+
+  const step4SelectedEmotions: SelectedSubEmotion[] = arr(raw.step4SelectedEmotions)
+    .filter(isObj)
+    .map((e) => {
+      const idx = posInt(e.evidenceParaIndex);
+      const quote = str(e.evidenceQuote);
+      return {
+        word: str(e.word).trim(),
+        umbrellaId: str(e.umbrellaId),
+        perspective: oneOf(e.perspective, PERSPECTIVES, 'character'),
+        ...(idx !== undefined ? { evidenceParaIndex: idx } : {}),
+        ...(quote ? { evidenceQuote: quote } : {}),
+      };
+    })
+    .filter((e) => e.word);
+
+  const usedProbes = new Set<string>();
+  const step5Probes: Step5ProbeRecord[] = arr(raw.step5Probes)
+    .filter(isObj)
+    .filter((p) => str(p.word).trim())
+    .map((p, i) => {
+      const idx = posInt(p.paraIndex);
+      const src = str(p.sourceMarkId);
+      return {
+        id: uniqueId(str(p.id).trim() || `probe-legacy-${i}`, usedProbes),
+        word: str(p.word).trim(),
+        ...(idx !== undefined ? { paraIndex: idx } : {}),
+        lens: oneOf(p.lens, WORD_LENSES, 'swap-compare'),
+        note: str(p.note),
+        ...(src ? { sourceMarkId: src } : {}),
+      };
+    });
+
+  const questionAttempts: Record<string, QuestionAttempt> = {};
+  if (isObj(raw.questionAttempts)) {
+    for (const [qid, att] of Object.entries(raw.questionAttempts)) {
+      // JSON.parse keeps "__proto__" as an own key; also guard constructor/prototype keys.
+      if (FORBIDDEN_RECORD_KEYS.has(qid)) continue;
+      questionAttempts[qid] = normalizeAttempt(qid, att);
+    }
+  }
+
+  return {
+    ...base,
+    updatedAt: str(raw.updatedAt) || base.updatedAt,
+    marks,
+    examQuickAnchor: str(raw.examQuickAnchor),
+    step1Slices: str(raw.step1Slices),
+    step1VerifiedZeroHallucination: bool(raw.step1VerifiedZeroHallucination),
+    step1UnlockedNext: bool(raw.step1UnlockedNext),
+    step2BlindGuess: str(raw.step2BlindGuess),
+    step2SelectedIds: [...new Set(strArr(raw.step2SelectedIds))],
+    step2CustomNote: str(raw.step2CustomNote),
+    step2UnlockedNext: bool(raw.step2UnlockedNext),
+    step3SelectedUmbrellaIds: [...new Set(strArr(raw.step3SelectedUmbrellaIds))],
+    step4BlindGuess: str(raw.step4BlindGuess),
+    step4SelectedEmotions,
+    step4CompositeDraft: str(raw.step4CompositeDraft),
+    step4UnlockedNext: bool(raw.step4UnlockedNext),
+    step5Probes,
+    step5UnlockedNext: bool(raw.step5UnlockedNext),
+    questionAttempts,
+  };
+}
+
+/* ------------------------------ themes ------------------------------ */
+
+export function normalizeTheme(raw: unknown): NormalizeResult<ThemeConfig> {
+  if (!isObj(raw)) return { ok: false, error: '主题不是合法的 JSON 对象' };
+  const id = str(raw.id).trim();
+  const name = str(raw.name).trim();
+  if (!id || !name) return { ok: false, error: '缺少主题 ID 或名称' };
+  const fonts = isObj(raw.fonts) ? raw.fonts : {};
+  const colors = isObj(raw.colors) ? raw.colors : {};
+  const deco = isObj(raw.decorations) ? raw.decorations : {};
+
+  const mergedColors = { ...DEFAULT_THEME_COLORS };
+  for (const key of Object.keys(DEFAULT_THEME_COLORS) as (keyof ThemeConfig['colors'])[]) {
+    const v = str(colors[key]).trim();
+    if (v) mergedColors[key] = v;
+  }
+
+  return {
+    ok: true,
+    warnings: [],
+    value: {
+      id,
+      name,
+      description: str(raw.description) || undefined,
+      isBuiltIn: raw.isBuiltIn === true ? true : undefined,
+      fonts: {
+        reading: str(fonts.reading).trim() || DEFAULT_THEME_FONTS.reading,
+        ui: str(fonts.ui).trim() || DEFAULT_THEME_FONTS.ui,
+        heading: str(fonts.heading).trim() || DEFAULT_THEME_FONTS.heading,
+      },
+      colors: mergedColors,
+      decorations: {
+        paperVignette: bool(deco.paperVignette, true),
+        cornerStyle: oneOf(deco.cornerStyle, CORNER_STYLES, 'ornate-gold'),
+        stepBadgeStyle: oneOf(deco.stepBadgeStyle, BADGE_STYLES, 'wax-seal'),
+      },
+    },
+  };
+}
+
+/* ------------------------------ config ------------------------------ */
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+/** Extracts the URL origin (scheme + host + port), or null if invalid/opaque. */
+export function getUrlOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed);
+    return u.origin === 'null' ? null : u.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates AI base URL: allows https:// anywhere, allows http:// ONLY for local loopback
+ * hosts (127.0.0.1 / localhost / [::1]) so local Ollama/LM Studio still works.
+ */
+export function validateAiBaseUrl(rawUrl: string): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, error: '大模型 Base URL 不能为空' };
+  }
+  let u: URL;
+  try {
+    u = new URL(trimmed);
+  } catch {
+    return { ok: false, error: '大模型 Base URL 格式不合法，请输入完整的 http(s):// 地址' };
+  }
+  if (u.protocol === 'https:') {
+    return { ok: true, url: trimmed.replace(/\/+$/, '') };
+  }
+  if (u.protocol === 'http:') {
+    const host = u.hostname.toLowerCase();
+    if (LOOPBACK_HOSTS.has(host)) {
+      return { ok: true, url: trimmed.replace(/\/+$/, '') };
+    }
+    return {
+      ok: false,
+      error: '安全限制：非本机地址仅允许使用 https:// 协议，http:// 仅限本机回环地址（127.0.0.1 / localhost / [::1]）',
+    };
+  }
+  return { ok: false, error: '大模型 Base URL 仅支持 https:// 或本机 http:// 协议' };
+}
+
+/** Normalizes a full config (missing fields fall back to defaults). */
+export function normalizeConfig(raw: unknown): AppConfig {
+  const src = isObj(raw) ? raw : {};
+  const ai = isObj(src.ai) ? src.ai : {};
+  return {
+    activeThemeId: str(src.activeThemeId).trim() || DEFAULT_CONFIG.activeThemeId,
+    defaultScaffoldLevel: oneOf(src.defaultScaffoldLevel, SCAFFOLD_LEVELS, DEFAULT_CONFIG.defaultScaffoldLevel),
+    readingFontSize: Math.round(
+      clamp(num(src.readingFontSize, DEFAULT_CONFIG.readingFontSize), FONT_SIZE_RANGE.min, FONT_SIZE_RANGE.max)
+    ),
+    leftPaneWidthPercent:
+      Math.round(
+        clamp(num(src.leftPaneWidthPercent, DEFAULT_CONFIG.leftPaneWidthPercent), LEFT_PANE_RANGE.min, LEFT_PANE_RANGE.max) * 10
+      ) / 10,
+    ai: {
+      baseUrl: str(ai.baseUrl, DEFAULT_CONFIG.ai.baseUrl).trim(),
+      apiKey: str(ai.apiKey).trim(),
+      model: str(ai.model, DEFAULT_CONFIG.ai.model).trim(),
+    },
+  };
+}
+
+/** Applies a partial patch (only whitelisted fields) on top of a full config. */
+export function applyConfigPatch(current: AppConfig, patch: unknown): AppConfig {
+  if (!isObj(patch)) return current;
+  const next: Record<string, unknown> = { ...current, ai: { ...current.ai } };
+  for (const key of ['activeThemeId', 'defaultScaffoldLevel', 'readingFontSize', 'leftPaneWidthPercent'] as const) {
+    if (key in patch) next[key] = patch[key];
+  }
+  if (isObj(patch.ai)) {
+    const ai = next.ai as Record<string, unknown>;
+    for (const key of ['baseUrl', 'apiKey', 'model'] as const) {
+      if (typeof patch.ai[key] === 'string') ai[key] = patch.ai[key];
+    }
+    // Prevent exfiltrating a saved API key when switching baseUrl to a different origin without a new key.
+    if (
+      typeof patch.ai.baseUrl === 'string' &&
+      typeof patch.ai.apiKey !== 'string' &&
+      getUrlOrigin(current.ai.baseUrl) !== getUrlOrigin(patch.ai.baseUrl)
+    ) {
+      ai.apiKey = '';
+    }
+  }
+  return normalizeConfig(next);
+}
+
+/** Validates an LLM rubric diagnosis reply against the question's rubric ids. */
+export function normalizeDiagnosis(raw: unknown, validRubricIds: string[]): { hitRubricIds: string[]; socraticHint: string } {
+  const src = isObj(raw) ? raw : {};
+  const valid = new Set(validRubricIds);
+  const hits = Array.isArray(src.hitRubricIds) ? src.hitRubricIds : [];
+  return {
+    hitRubricIds: [...new Set(hits.filter((x): x is string => typeof x === 'string' && valid.has(x)))],
+    socraticHint: str(src.socraticHint).trim().slice(0, 400),
+  };
+}

@@ -220,7 +220,8 @@ button, input, textarea, select {
 .split-main {
   flex: 1;
   display: flex;
-  height: calc(100vh - 56px);
+  /* Height comes from flex (fills what the top bar / warning banner leave over). */
+  min-height: 0;
   overflow: hidden;
   position: relative;
 }
@@ -439,6 +440,7 @@ button, input, textarea, select {
   pointer-events: none;
   text-indent: 0;
   letter-spacing: normal;
+  user-select: none;
 }
 
 .annotated-word:hover .note-tooltip {
@@ -446,7 +448,7 @@ button, input, textarea, select {
   opacity: 1;
 }
 
-/* Inline User Marks */
+/* Inline User Marks — glyphs are pseudo-elements so they never end up in selected text */
 .inline-mark-fact {
   border-bottom: 2.5px solid var(--mark-fact);
   background: rgba(27, 79, 114, 0.08);
@@ -456,12 +458,18 @@ button, input, textarea, select {
   border-bottom: 2px wavy var(--mark-turn);
   font-weight: 600;
 }
+.inline-mark-turn::before {
+  content: '△';
+}
 .inline-mark-word {
   background: rgba(108, 29, 95, 0.15);
   color: var(--mark-word);
   padding: 1px 4px;
   border-radius: 4px;
   font-weight: 700;
+}
+.inline-mark-word::before {
+  content: '★';
 }
 
 .para-marks-row {
@@ -595,7 +603,9 @@ button, input, textarea, select {
   border: 1px solid rgba(255, 255, 255, 0.5);
 }
 
-.step-badge.done {
+/* Must out-rank theme badge rules such as :root[data-badge-style="ink-stamp"] .step-badge (0,3,0) */
+.step-badge.done,
+:root[data-badge-style] .step-badge.done {
   background: #2E6F40;
 }
 
@@ -996,4 +1006,60 @@ button, input, textarea, select {
   height: 100%;
   background: var(--accent-primary);
   border-radius: 99px;
+}
+
+/* ===== Robustness UI: resizing, banners, toasts ===== */
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.is-resizing * {
+  user-select: none !important;
+}
+
+.app-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: #FEF3C7;
+  color: #78350F;
+  border-bottom: 1px solid #F59E0B;
+  font-size: 12.5px;
+}
+.app-banner ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+
+.app-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 200;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  background: var(--bg-topbar, #281912);
+  color: var(--text-topbar, #F3E5C8);
+  border: 1px solid var(--accent-gold, #B6862C);
+}
+.app-toast.error {
+  background: #7F1D1D;
+  color: #FEE2E2;
+  border-color: #F87171;
+}
+
+.timer-up {
+  animation: timerBlink 1s steps(2, start) infinite;
+}
+@keyframes timerBlink {
+  to {
+    visibility: hidden;
+  }
 }

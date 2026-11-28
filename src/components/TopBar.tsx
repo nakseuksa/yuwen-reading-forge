@@ -8,9 +8,12 @@ import {
   Settings,
   Timer,
   Play,
+  Pause,
   RotateCcw,
 } from 'lucide-react';
 import type { GenreLight, PassagePack, ScaffoldLevel, ThemeConfig, ViewMode } from '../types';
+
+const TIMER_SECONDS = 15 * 60;
 
 interface TopBarProps {
   passage: PassagePack | null;
@@ -37,7 +40,7 @@ function renderGenreBadge(light: GenreLight, label: string) {
     'yellow-classical': { dot: '🟡', prefix: '黄灯先译' },
     'red-nonliterary': { dot: '🔴', prefix: '红灯禁共情' },
   };
-  const info = map[light];
+  const info = map[light] ?? map['green-prose'];
   return (
     <span className={`genre-badge genre-${light}`}>
       <span>{info.dot}</span>
@@ -63,17 +66,33 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAnalytics,
   onOpenSettings,
 }) => {
-  const [secondsLeft, setSecondsLeft] = useState(15 * 60);
+  const [secondsLeft, setSecondsLeft] = useState(TIMER_SECONDS);
   const [timerRunning, setTimerRunning] = useState(false);
 
   useEffect(() => {
     if (!timerRunning) return;
     const handle = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(handle);
   }, [timerRunning]);
 
+  // Stop the interval when time is up.
+  useEffect(() => {
+    if (secondsLeft === 0 && timerRunning) setTimerRunning(false);
+  }, [secondsLeft, timerRunning]);
+
+  // Pause the exam timer when leaving L3 (it is only visible in L3).
+  useEffect(() => {
+    if (scaffoldLevel !== 'L3') setTimerRunning(false);
+  }, [scaffoldLevel]);
+
+  const toggleTimer = () => {
+    if (!timerRunning && secondsLeft === 0) setSecondsLeft(TIMER_SECONDS);
+    setTimerRunning((r) => !r);
+  };
+
+  const timeUp = secondsLeft === 0;
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
@@ -139,23 +158,26 @@ export const TopBar: React.FC<TopBarProps> = ({
         {scaffoldLevel === 'L3' && (
           <div className="seg-group" style={{ alignItems: 'center', padding: '2px 7px', gap: 5 }}>
             <Timer size={13} />
-            <span style={{ fontSize: 12, fontFamily: 'monospace', fontWeight: 700 }}>
-              {mm}:{ss}
+            <span
+              style={{ fontSize: 12, fontFamily: 'monospace', fontWeight: 700, color: timeUp ? '#F87171' : undefined }}
+              className={timeUp ? 'timer-up' : undefined}
+            >
+              {timeUp ? '时间到！' : `${mm}:${ss}`}
             </span>
             <button
               className="seg-btn"
               style={{ padding: '2px 5px' }}
-              onClick={() => setTimerRunning((r) => !r)}
-              title={timerRunning ? '暂停计时' : '开始15分钟限时'}
+              onClick={toggleTimer}
+              title={timerRunning ? '暂停计时' : timeUp ? '重新开始15分钟限时' : '开始15分钟限时'}
             >
-              <Play size={11} />
+              {timerRunning ? <Pause size={11} /> : <Play size={11} />}
             </button>
             <button
               className="seg-btn"
               style={{ padding: '2px 5px' }}
               onClick={() => {
                 setTimerRunning(false);
-                setSecondsLeft(15 * 60);
+                setSecondsLeft(TIMER_SECONDS);
               }}
               title="重置15分钟计时"
             >

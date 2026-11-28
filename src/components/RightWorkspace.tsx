@@ -22,6 +22,7 @@ import type {
   WordLens,
 } from '../types';
 import { QuestionArena } from './QuestionArena';
+import { makeUid } from '../utils/schema';
 
 interface RightWorkspaceProps {
   passage: PassagePack;
@@ -51,6 +52,8 @@ const LENS_LABELS: Record<WordLens, { title: string; hint: string }> = {
   },
 };
 
+const lensLabel = (lens: WordLens) => LENS_LABELS[lens] ?? LENS_LABELS['swap-compare'];
+
 export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   passage,
   archetypes,
@@ -70,11 +73,8 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   const [l2ShowEmotions, setL2ShowEmotions] = useState(false);
   const [hoveredEmotionScene, setHoveredEmotionScene] = useState<string>('');
   const [newProbeWord, setNewProbeWord] = useState('');
-
-  // Reset side tab when switching passages
-  React.useEffect(() => {
-    setArchetypeSide(passage.genreLight === 'green-poetry' ? 'B' : 'A');
-  }, [passage.id, passage.genreLight]);
+  // NOTE: the parent renders this component with key={passage.id}, so all local UI state
+  // (open step, L2 reveal flags, archetype side…) resets automatically when switching passages.
 
   // Red Light Non-literary Gate
   if (passage.genreLight === 'red-nonliterary') {
@@ -170,7 +170,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
       ...prev,
       step5Probes: [
         ...prev.step5Probes,
-        { id: `probe-${Date.now()}`, word: w, lens: 'swap-compare', note: '' },
+        { id: makeUid('probe'), word: w, lens: 'swap-compare', note: '' },
       ],
     }));
     setNewProbeWord('');
@@ -476,11 +476,12 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                         <span
                           key={i}
                           className="mark-chip"
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => onHighlightParas([se.evidenceParaIndex])}
+                          style={{ cursor: se.evidenceParaIndex > 0 ? 'pointer' : 'default' }}
+                          onClick={() => se.evidenceParaIndex > 0 && onHighlightParas([se.evidenceParaIndex])}
                         >
                           <strong>{se.perspective === 'character' ? '【人】' : '【作】'}{se.word}</strong>
-                          （第{se.evidenceParaIndex}段：“{se.evidenceQuote.slice(0, 18)}…”）
+                          {se.evidenceParaIndex > 0 &&
+                            `（第${se.evidenceParaIndex}段：“${se.evidenceQuote.slice(0, 18)}${se.evidenceQuote.length > 18 ? '…' : ''}”）`}
                         </span>
                       ))}
                     </div>
@@ -751,10 +752,10 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                     {passage.parentGuide.step5KeyWords.map((kw, i) => (
                       <div key={i} style={{ marginBottom: 7 }}>
                         <strong
-                          style={{ cursor: 'pointer', color: 'var(--mark-word)' }}
-                          onClick={() => onHighlightParas([kw.paraIndex])}
+                          style={{ cursor: kw.paraIndex > 0 ? 'pointer' : 'default', color: 'var(--mark-word)' }}
+                          onClick={() => kw.paraIndex > 0 && onHighlightParas([kw.paraIndex])}
                         >
-                          ★「{kw.word}」（第{kw.paraIndex}段 · {LENS_LABELS[kw.lens].title}）：
+                          ★「{kw.word}」（{kw.paraIndex > 0 ? `第${kw.paraIndex}段 · ` : ''}{lensLabel(kw.lens).title}）：
                         </strong>
                         <span>{kw.analysis}</span>
                       </div>
@@ -824,7 +825,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
 
                       <input
                         className="field-input"
-                        placeholder={LENS_LABELS[probe.lens].hint}
+                        placeholder={lensLabel(probe.lens).hint}
                         value={probe.note}
                         onChange={(e) => updateProbe(probe.id, { note: e.target.value })}
                       />

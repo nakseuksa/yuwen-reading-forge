@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppConfig,
   ArchetypeItem,
@@ -6,14 +6,17 @@ import type {
   PassagePack,
   ScaffoldLevel,
   SessionRecord,
+  TextAnnotationMark,
   ThemeConfig,
   ViewMode,
 } from './types';
-import { api, createEmptySession } from './utils/api';
+import { api, createEmptySession, errorMessage } from './utils/api';
+import { LEFT_PANE_RANGE, makeUid } from './utils/schema';
 import { applyThemeToDom } from './utils/themeEngine';
 import { TopBar } from './components/TopBar';
 import { LeftReader } from './components/LeftReader';
 import { RightWorkspace } from './components/RightWorkspace';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   AnalyticsModal,
   LibraryModal,
@@ -21,9 +24,16 @@ import {
   ThemeStudioModal,
 } from './components/Modals';
 
+export type ConfigPatch = Partial<Omit<AppConfig, 'ai'>> & { ai?: Partial<AppConfig['ai']> };
+type SessionUpdater = (prev: SessionRecord) => SessionRecord;
+
+const SAVE_DEBOUNCE_MS = 380;
+
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [toast, setToast] = useState<{ id: number; text: string; kind: 'error' | 'info' } | null>(null);
 
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [archetypes, setArchetypes] = useState<ArchetypeItem[]>([]);
@@ -44,30 +54,79 @@ export const App: React.FC = () => {
 
   // Split resizer state
   const [leftWidthPct, setLeftWidthPct] = useState(46);
+  const leftWidthRef = useRef(46);
   const [draggingSplit, setDraggingSplit] = useState(false);
-  const saveTimerRef = useRef<number | null>(null);
+
+  const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => {
+    setToast({ id: Date.now(), text, kind });
+  }, []);
 
   useEffect(() => {
+    if (!toast) return;
+    const handle = window.setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 3000);
+    return () => window.clearTimeout(handle);
+  }, [toast]);
+
+  /* ------------------------------ bootstrap ------------------------------ */
+  const confirmedConfigRef = useRef<AppConfig | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
     api
       .bootstrap()
       .then((data) => {
+        if (cancelled) return;
+        confirmedConfigRef.current = data.config;
         setConfig(data.config);
         setArchetypes(data.archetypes);
         setEmotions(data.emotions);
         setThemes(data.themes);
         setPassages(data.passages);
         setSessions(data.sessions);
+        setWarnings(data.warnings ?? []);
         setScaffoldLevel(data.config.defaultScaffoldLevel || 'L1');
-        setLeftWidthPct(data.config.leftPaneWidthPercent || 46);
+        const width = data.config.leftPaneWidthPercent || 46;
+        leftWidthRef.current = width;
+        setLeftWidthPct(width);
         if (data.passages.length > 0) {
           setActivePassageId(data.passages[0].id);
         }
       })
       .catch((err) => {
-        setLoadError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) setLoadError(errorMessage(err));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  /* ------------------------------ config ------------------------------ */
+  const configSeqRef = useRef(0);
+
+  /** Optimistic update; server writes are serialized, only the latest response is applied. */
+  const handleUpdateConfig = useCallback(
+    async (partial: ConfigPatch): Promise<boolean> => {
+      const seq = ++configSeqRef.current;
+      const { ai: _ai, ...rest } = partial;
+      setConfig((prev) => (prev ? { ...prev, ...rest } : prev));
+      try {
+        const saved = await api.saveConfig(partial);
+        confirmedConfigRef.current = saved;
+        if (seq === configSeqRef.current) setConfig(saved);
+        return true;
+      } catch (err) {
+        if (seq === configSeqRef.current && confirmedConfigRef.current) {
+          setConfig(confirmedConfigRef.current);
+        }
+        notify(`设置保存失败：${errorMessage(err)}`);
+        return false;
+      }
+    },
+    [notify]
+  );
 
   const activeTheme =
     themes.find((t) => t.id === config?.activeThemeId) || themes[0] || null;
@@ -78,77 +137,168 @@ export const App: React.FC = () => {
     }
   }, [activeTheme, config?.readingFontSize]);
 
-  // Drag split resizer
+  /* ------------------------------ split resizer ------------------------------ */
   useEffect(() => {
     if (!draggingSplit) return;
+    document.body.classList.add('is-resizing');
     const onMove = (e: MouseEvent) => {
-      const pct = Math.min(68, Math.max(30, (e.clientX / window.innerWidth) * 100));
-      setLeftWidthPct(Math.round(pct * 10) / 10);
+      const pct = Math.min(
+        LEFT_PANE_RANGE.max,
+        Math.max(LEFT_PANE_RANGE.min, (e.clientX / window.innerWidth) * 100)
+      );
+      const rounded = Math.round(pct * 10) / 10;
+      leftWidthRef.current = rounded;
+      setLeftWidthPct(rounded);
     };
     const onUp = () => {
       setDraggingSplit(false);
+      void handleUpdateConfig({ leftPaneWidthPercent: leftWidthRef.current });
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
+      document.body.classList.remove('is-resizing');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [draggingSplit]);
+  }, [draggingSplit, handleUpdateConfig]);
 
-  const activePassage = passages.find((p) => p.id === activePassageId) || passages[0] || null;
+  /* ------------------------------ sessions & persistence ------------------------------ */
+  const sessionsRef = useRef<SessionRecord[]>([]);
+  const dirtyRef = useRef(new Set<string>());
+  const saveTimersRef = useRef(new Map<string, number>());
+  const saveChainRef = useRef(new Map<string, Promise<void>>());
 
-  const currentSession: SessionRecord =
-    (activePassage && sessions.find((s) => s.passageId === activePassage.id)) ||
-    createEmptySession(activePassage?.id || 'empty');
+  /** Saves the *latest* state of one session; saves of the same session are chained (never reordered). */
+  const persistSession = useCallback(
+    (passageId: string) => {
+      saveTimersRef.current.delete(passageId);
+      const prevChain = saveChainRef.current.get(passageId) ?? Promise.resolve();
+      const nextChain = prevChain.then(async () => {
+        const latest = sessionsRef.current.find((s) => s.passageId === passageId);
+        if (!latest) return;
+        try {
+          await api.saveSession(latest);
+        } catch (err) {
+          notify(`学习进度保存失败：${errorMessage(err)}`);
+        }
+      });
+      saveChainRef.current.set(passageId, nextChain);
+    },
+    [notify]
+  );
 
-  const updateCurrentSession = (updater: (prev: SessionRecord) => SessionRecord) => {
-    if (!activePassage) return;
-    const nextSession = updater(currentSession);
+  // Per-session debounce: editing passage B never cancels the pending save of passage A.
+  useEffect(() => {
+    sessionsRef.current = sessions;
+    if (dirtyRef.current.size === 0) return;
+    for (const pid of dirtyRef.current) {
+      const existing = saveTimersRef.current.get(pid);
+      if (existing !== undefined) window.clearTimeout(existing);
+      saveTimersRef.current.set(
+        pid,
+        window.setTimeout(() => persistSession(pid), SAVE_DEBOUNCE_MS)
+      );
+    }
+    dirtyRef.current.clear();
+  }, [sessions, persistSession]);
+
+  // Flush pending saves when the tab is hidden / closed.
+  useEffect(() => {
+    const flush = () => {
+      for (const [pid, handle] of saveTimersRef.current) {
+        window.clearTimeout(handle);
+        const latest = sessionsRef.current.find((s) => s.passageId === pid);
+        if (latest) api.saveSession(latest, { keepalive: true }).catch(() => undefined);
+      }
+      saveTimersRef.current.clear();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  /** True functional update: the updater always receives the latest committed session. */
+  const updateSession = useCallback((passageId: string, updater: SessionUpdater) => {
+    dirtyRef.current.add(passageId);
     setSessions((prev) => {
-      const idx = prev.findIndex((s) => s.passageId === activePassage.id);
-      if (idx === -1) return [nextSession, ...prev];
-      const copy = [...prev];
-      copy[idx] = nextSession;
+      const idx = prev.findIndex((s) => s.passageId === passageId);
+      const base = idx === -1 ? createEmptySession(passageId) : prev[idx];
+      const next: SessionRecord = {
+        ...updater(base),
+        id: `session-${passageId}`,
+        passageId,
+        updatedAt: new Date().toISOString(),
+      };
+      if (idx === -1) return [next, ...prev];
+      const copy = prev.slice();
+      copy[idx] = next;
       return copy;
     });
+  }, []);
 
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-    }
-    saveTimerRef.current = window.setTimeout(() => {
-      api.saveSession(nextSession).catch(console.error);
-    }, 380);
-  };
+  const activePassage = passages.find((p) => p.id === activePassageId) || passages[0] || null;
+  const activePassageKey = activePassage?.id ?? '';
 
-  const handleUpdateConfig = async (partial: Partial<AppConfig>) => {
-    const saved = await api.saveConfig(partial);
-    setConfig(saved);
-  };
+  const currentSession: SessionRecord = useMemo(
+    () =>
+      (activePassageKey && sessions.find((s) => s.passageId === activePassageKey)) ||
+      createEmptySession(activePassageKey || 'empty'),
+    [sessions, activePassageKey]
+  );
 
+  /** Bound to the passage that was active when the callback was created (safe across async gaps). */
+  const updateCurrentSession = useCallback(
+    (updater: SessionUpdater) => {
+      if (!activePassageKey) return;
+      updateSession(activePassageKey, updater);
+    },
+    [activePassageKey, updateSession]
+  );
+
+  /* ------------------------------ marks & evidence ------------------------------ */
   const handleAddMark = (
     paraIndex: number,
     text: string,
-    markType: 'fact' | 'turn' | 'word'
+    markType: TextAnnotationMark['markType'],
+    startOffset?: number
   ) => {
     updateCurrentSession((prev) => {
-      const newMark = {
-        id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      const duplicate = prev.marks.some(
+        (m) =>
+          m.paraIndex === paraIndex &&
+          m.text === text &&
+          m.markType === markType &&
+          (m.startOffset ?? -1) === (startOffset ?? -1)
+      );
+      if (duplicate) return prev;
+
+      const markId = makeUid('m');
+      const newMark: TextAnnotationMark = {
+        id: markId,
         paraIndex,
         text,
         markType,
         createdAt: new Date().toISOString(),
+        ...(startOffset !== undefined ? { startOffset } : {}),
       };
       const nextProbes =
         markType === 'word' && !prev.step5Probes.some((p) => p.word === text)
           ? [
               ...prev.step5Probes,
               {
-                id: `probe-${Date.now()}`,
+                id: makeUid('probe'),
                 word: text,
                 paraIndex,
                 lens: 'swap-compare' as const,
                 note: '',
+                sourceMarkId: markId,
               },
             ]
           : prev.step5Probes;
@@ -165,6 +315,10 @@ export const App: React.FC = () => {
     updateCurrentSession((prev) => ({
       ...prev,
       marks: prev.marks.filter((m) => m.id !== markId),
+      // Remove the probe created by this ★ mark unless the child already wrote notes in it.
+      step5Probes: prev.step5Probes
+        .filter((p) => !(p.sourceMarkId === markId && !p.note.trim()))
+        .map((p) => (p.sourceMarkId === markId ? { ...p, sourceMarkId: undefined } : p)),
     }));
   };
 
@@ -182,11 +336,91 @@ export const App: React.FC = () => {
     setPickingEvidenceWord(null);
   };
 
-  const triggerHighlightParas = (indices: number[]) => {
+  const highlightTimerRef = useRef<number | null>(null);
+  const triggerHighlightParas = useCallback((indices: number[]) => {
     setHighlightedParas([]);
-    window.setTimeout(() => setHighlightedParas(indices), 20);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(
+      () => setHighlightedParas(indices.filter((i) => i > 0)),
+      20
+    );
+  }, []);
+
+  /* ------------------------------ passages & themes ------------------------------ */
+  const selectPassage = useCallback((id: string) => {
+    setActivePassageId(id);
+    setHighlightedParas([]);
+    setPickingEvidenceWord(null);
+  }, []);
+
+  const libraryMutationRef = useRef(0);
+
+  const handlePassageAdded = (pack: PassagePack) => {
+    libraryMutationRef.current += 1;
+    setPassages((prev) => [pack, ...prev.filter((p) => p.id !== pack.id)]);
   };
 
+  /**
+   * Re-scans data/ (e.g. packs written by Antigravity) when the library opens.
+   * Local sessions are kept as-is (they may contain unsaved edits); only sessions of
+   * newly discovered passages are added.
+   */
+  const refreshLibrary = useCallback(async () => {
+    const mutationAtStart = libraryMutationRef.current;
+    try {
+      const data = await api.bootstrap();
+      // An add/delete happened while scanning: the scan result may be stale, keep local list.
+      if (libraryMutationRef.current !== mutationAtStart) return;
+      setPassages(data.passages);
+      setThemes(data.themes);
+      setSessions((prev) => {
+        const known = new Set(prev.map((s) => s.passageId));
+        return [...prev, ...data.sessions.filter((s) => !known.has(s.passageId))];
+      });
+      setWarnings(data.warnings ?? []);
+    } catch (err) {
+      notify(`题库刷新失败：${errorMessage(err)}`);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    if (activeModal === 'library') void refreshLibrary();
+  }, [activeModal, refreshLibrary]);
+
+  const handlePassageDeleted = (id: string) => {
+    libraryMutationRef.current += 1;
+    const pending = saveTimersRef.current.get(id);
+    if (pending !== undefined) window.clearTimeout(pending);
+    saveTimersRef.current.delete(id);
+    dirtyRef.current.delete(id);
+
+    const remaining = passages.filter((p) => p.id !== id);
+    // Functional update: concurrent deletions never resurrect each other from a stale closure.
+    setPassages((prev) => prev.filter((p) => p.id !== id));
+    setSessions((prev) => prev.filter((s) => s.passageId !== id));
+    if (activePassage?.id === id) {
+      selectPassage(remaining[0]?.id ?? '');
+    }
+  };
+
+  const handleThemeSaved = (saved: ThemeConfig) => {
+    setThemes((prev) => {
+      const exists = prev.some((t) => t.id === saved.id);
+      return exists ? prev.map((t) => (t.id === saved.id ? saved : t)) : [...prev, saved];
+    });
+    void handleUpdateConfig({ activeThemeId: saved.id });
+  };
+
+  const handleThemeDeleted = (deletedId: string) => {
+    const remaining = themes.filter((t) => t.id !== deletedId);
+    setThemes(remaining);
+    if (activeTheme?.id === deletedId) {
+      const fallback = remaining.find((t) => t.isBuiltIn) ?? remaining[0];
+      if (fallback) void handleUpdateConfig({ activeThemeId: fallback.id });
+    }
+  };
+
+  /* ------------------------------ render ------------------------------ */
   if (loading) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F3E5C8', background: '#1B130E' }}>
@@ -204,6 +438,8 @@ export const App: React.FC = () => {
     );
   }
 
+  const closeModal = () => setActiveModal('none');
+
   return (
     <div className="app-shell">
       <TopBar
@@ -214,121 +450,161 @@ export const App: React.FC = () => {
         scaffoldLevel={scaffoldLevel}
         onChangeScaffoldLevel={(lv) => {
           setScaffoldLevel(lv);
-          handleUpdateConfig({ defaultScaffoldLevel: lv });
+          void handleUpdateConfig({ defaultScaffoldLevel: lv });
         }}
         fontSize={config.readingFontSize}
-        onChangeFontSize={(sz) => handleUpdateConfig({ readingFontSize: sz })}
+        onChangeFontSize={(sz) => void handleUpdateConfig({ readingFontSize: sz })}
         themes={themes}
         activeThemeId={activeTheme?.id || ''}
-        onSelectTheme={(id) => handleUpdateConfig({ activeThemeId: id })}
+        onSelectTheme={(id) => void handleUpdateConfig({ activeThemeId: id })}
         onOpenLibrary={() => setActiveModal('library')}
         onOpenThemeStudio={() => setActiveModal('theme')}
         onOpenAnalytics={() => setActiveModal('analytics')}
         onOpenSettings={() => setActiveModal('settings')}
       />
 
-      {activePassage ? (
-        <main className="split-main">
-          <div style={{ width: `${leftWidthPct}%`, height: '100%', flexShrink: 0 }}>
-            <LeftReader
-              passage={activePassage}
-              marks={currentSession.marks}
-              highlightedParaIndices={highlightedParas}
-              pickingEvidenceForWord={pickingEvidenceWord}
-              onCancelPickEvidence={() => setPickingEvidenceWord(null)}
-              onPickParagraphEvidence={handlePickParagraphEvidence}
-              onAddMark={handleAddMark}
-              onRemoveMark={handleRemoveMark}
-            />
+      {warnings.length > 0 && (
+        <div className="app-banner" role="status">
+          <div>
+            <strong>⚠️ 部分本地数据未能完整载入：</strong>
+            <ul>
+              {warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
           </div>
+          <button className="secondary-btn" onClick={() => setWarnings([])}>
+            知道了
+          </button>
+        </div>
+      )}
 
-          <div
-            className={`split-resizer ${draggingSplit ? 'dragging' : ''}`}
-            onMouseDown={() => setDraggingSplit(true)}
-            title="左右拖拽调节分屏比例"
-          />
+      {activePassage ? (
+        <ErrorBoundary
+          resetKey={activePassage.id}
+          fallback={(error, reset) => (
+            <div style={{ padding: 40, textAlign: 'center', color: '#F3E5C8' }}>
+              <h3>本篇题包渲染出错：{error.message}</h3>
+              <p>可能是题包数据格式不符合规范。您可以切换到其他篇目，或在题库书架中删除该篇。</p>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+                <button className="primary-btn" onClick={() => setActiveModal('library')}>
+                  打开题库书架
+                </button>
+                <button className="secondary-btn" onClick={reset}>
+                  重试
+                </button>
+              </div>
+            </div>
+          )}
+        >
+          <main className="split-main">
+            <div style={{ width: `${leftWidthPct}%`, height: '100%', flexShrink: 0 }}>
+              <LeftReader
+                passage={activePassage}
+                marks={currentSession.marks}
+                highlightedParaIndices={highlightedParas}
+                pickingEvidenceForWord={pickingEvidenceWord}
+                onCancelPickEvidence={() => setPickingEvidenceWord(null)}
+                onPickParagraphEvidence={handlePickParagraphEvidence}
+                onAddMark={handleAddMark}
+                onRemoveMark={handleRemoveMark}
+                onNotice={(msg) => notify(msg, 'info')}
+              />
+            </div>
 
-          <RightWorkspace
-            passage={activePassage}
-            archetypes={archetypes}
-            emotions={emotions}
-            session={currentSession}
-            viewMode={viewMode}
-            scaffoldLevel={scaffoldLevel}
-            pickingEvidenceForWord={pickingEvidenceWord}
-            onStartPickEvidence={(w) =>
-              setPickingEvidenceWord((cur) => (cur === w ? null : w))
-            }
-            onHighlightParas={triggerHighlightParas}
-            onUpdateSession={updateCurrentSession}
-          />
-        </main>
+            <div
+              className={`split-resizer ${draggingSplit ? 'dragging' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setDraggingSplit(true);
+              }}
+              title="左右拖拽调节分屏比例"
+            />
+
+            <RightWorkspace
+              key={activePassage.id}
+              passage={activePassage}
+              archetypes={archetypes}
+              emotions={emotions}
+              session={currentSession}
+              viewMode={viewMode}
+              scaffoldLevel={scaffoldLevel}
+              pickingEvidenceForWord={pickingEvidenceWord}
+              onStartPickEvidence={(w) =>
+                setPickingEvidenceWord((cur) => (cur === w ? null : w))
+              }
+              onHighlightParas={triggerHighlightParas}
+              onUpdateSession={updateCurrentSession}
+            />
+          </main>
+        </ErrorBoundary>
       ) : (
         <div style={{ padding: 40, textAlign: 'center', color: '#F3E5C8' }}>
           题库暂无篇目，请点击左上角「题库书架」导入新篇目。
         </div>
       )}
 
-      {activeModal === 'library' && (
-        <LibraryModal
-          passages={passages}
-          sessions={sessions}
-          activePassageId={activePassage?.id || ''}
-          onSelectPassage={(id) => {
-            setActivePassageId(id);
-            setHighlightedParas([]);
-            setPickingEvidenceWord(null);
-          }}
-          onPassageAdded={(pack) => setPassages((prev) => [pack, ...prev])}
-          onPassageDeleted={(id) => {
-            setPassages((prev) => {
-              const next = prev.filter((p) => p.id !== id);
-              if (activePassageId === id && next.length > 0) {
-                setActivePassageId(next[0].id);
-              }
-              return next;
-            });
-          }}
-          onClose={() => setActiveModal('none')}
-        />
-      )}
+      <ErrorBoundary
+        resetKey={activeModal}
+        fallback={(error) => (
+          <div className="modal-backdrop" onClick={closeModal}>
+            <div className="modal-panel" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+              <div className="modal-body">
+                <p style={{ color: '#B91C1C' }}>窗口渲染出错：{error.message}</p>
+                <button className="primary-btn" onClick={closeModal}>
+                  关闭
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      >
+        {activeModal === 'library' && (
+          <LibraryModal
+            passages={passages}
+            sessions={sessions}
+            activePassageId={activePassage?.id || ''}
+            onSelectPassage={selectPassage}
+            onPassageAdded={handlePassageAdded}
+            onPassageDeleted={handlePassageDeleted}
+            onClose={closeModal}
+          />
+        )}
 
-      {activeModal === 'analytics' && (
-        <AnalyticsModal
-          passages={passages}
-          sessions={sessions}
-          archetypes={archetypes}
-          emotions={emotions}
-          onJumpToPassage={(id) => setActivePassageId(id)}
-          onClose={() => setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'analytics' && (
+          <AnalyticsModal
+            passages={passages}
+            sessions={sessions}
+            archetypes={archetypes}
+            emotions={emotions}
+            onJumpToPassage={selectPassage}
+            onClose={closeModal}
+          />
+        )}
 
-      {activeModal === 'theme' && activeTheme && (
-        <ThemeStudioModal
-          themes={themes}
-          activeTheme={activeTheme}
-          onThemeSaved={(saved) => {
-            setThemes((prev) => {
-              const exists = prev.some((t) => t.id === saved.id);
-              return exists ? prev.map((t) => (t.id === saved.id ? saved : t)) : [...prev, saved];
-            });
-            handleUpdateConfig({ activeThemeId: saved.id });
-          }}
-          onThemeDeleted={(deletedId) => {
-            setThemes((prev) => prev.filter((t) => t.id !== deletedId));
-            handleUpdateConfig({ activeThemeId: 'hogwarts-parchment' });
-          }}
-          onClose={() => setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'theme' && activeTheme && (
+          <ThemeStudioModal
+            themes={themes}
+            activeTheme={activeTheme}
+            onThemeSaved={handleThemeSaved}
+            onThemeDeleted={handleThemeDeleted}
+            onClose={closeModal}
+          />
+        )}
 
-      {activeModal === 'settings' && (
-        <SettingsModal
-          config={config}
-          onSaveConfig={handleUpdateConfig}
-          onClose={() => setActiveModal('none')}
-        />
+        {activeModal === 'settings' && (
+          <SettingsModal
+            config={config}
+            onSaveConfig={handleUpdateConfig}
+            onClose={closeModal}
+          />
+        )}
+      </ErrorBoundary>
+
+      {toast && (
+        <div key={toast.id} className={`app-toast ${toast.kind}`} role="alert" onClick={() => setToast(null)}>
+          {toast.text}
+        </div>
       )}
     </div>
   );
