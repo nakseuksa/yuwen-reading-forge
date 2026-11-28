@@ -108,6 +108,15 @@ export const App: React.FC = () => {
 
   /* ------------------------------ config ------------------------------ */
   const configSeqRef = useRef(0);
+  const confirmedConfigSeqRef = useRef(0);
+
+  const syncUiFromConfig = useCallback((snapshot: AppConfig) => {
+    setConfig(snapshot);
+    setScaffoldLevel(snapshot.defaultScaffoldLevel || 'L1');
+    const nextWidth = snapshot.leftPaneWidthPercent || 46;
+    leftWidthRef.current = nextWidth;
+    setLeftWidthPct(nextWidth);
+  }, []);
 
   /** Optimistic update; server writes are serialized, only the latest response is applied. */
   const handleUpdateConfig = useCallback(
@@ -117,25 +126,23 @@ export const App: React.FC = () => {
       setConfig((prev) => (prev ? { ...prev, ...rest } : prev));
       try {
         const saved = await api.saveConfig(partial);
-        if (seq === configSeqRef.current) {
+        if (seq >= confirmedConfigSeqRef.current) {
+          confirmedConfigSeqRef.current = seq;
           confirmedConfigRef.current = saved;
-          setConfig(saved);
+        }
+        if (seq === configSeqRef.current) {
+          syncUiFromConfig(saved);
         }
         return true;
       } catch (err) {
         if (seq === configSeqRef.current && confirmedConfigRef.current) {
-          const rollback = confirmedConfigRef.current;
-          setConfig(rollback);
-          setScaffoldLevel(rollback.defaultScaffoldLevel || 'L1');
-          const rollbackWidth = rollback.leftPaneWidthPercent || 46;
-          leftWidthRef.current = rollbackWidth;
-          setLeftWidthPct(rollbackWidth);
+          syncUiFromConfig(confirmedConfigRef.current);
         }
         notify(`设置保存失败：${errorMessage(err)}`);
         return false;
       }
     },
-    [notify]
+    [notify, syncUiFromConfig]
   );
 
   const activeTheme =
