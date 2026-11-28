@@ -22,7 +22,7 @@ import type {
   WordLens,
 } from '../types';
 import { QuestionArena } from './QuestionArena';
-import { makeUid } from '../utils/schema';
+import { makeUid, safeSliceUtf16 } from '../utils/schema';
 
 interface RightWorkspaceProps {
   passage: PassagePack;
@@ -481,7 +481,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                         >
                           <strong>{se.perspective === 'character' ? '【人】' : '【作】'}{se.word}</strong>
                           {se.evidenceParaIndex > 0 &&
-                            `（第${se.evidenceParaIndex}段：“${se.evidenceQuote.slice(0, 18)}${se.evidenceQuote.length > 18 ? '…' : ''}”）`}
+                            `（第${se.evidenceParaIndex}段：“${safeSliceUtf16(se.evidenceQuote, 18)}${se.evidenceQuote.length > 18 ? '…' : ''}”）`}
                         </span>
                       ))}
                     </div>

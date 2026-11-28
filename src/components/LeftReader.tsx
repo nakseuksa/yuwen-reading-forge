@@ -4,6 +4,7 @@ import type {
   PassagePack,
   TextAnnotationMark,
 } from '../types';
+import { safeSliceUtf16 } from '../utils/schema';
 
 interface LeftReaderProps {
   passage: PassagePack;
@@ -73,23 +74,55 @@ function locateSelection(
   return rawText.startsWith(text, startOffset) ? { text, startOffset } : null;
 }
 
-type SegmentKind = 'annotation' | TextAnnotationMark['markType'];
-interface Segment {
+type MarkKind = TextAnnotationMark['markType'];
+interface ResolvedMark {
   start: number;
   end: number;
-  kind: SegmentKind;
-  note?: string;
-  key: string;
-  priority: number;
+  kind: MarkKind;
+}
+interface ResolvedAnnotation {
+  start: number;
+  end: number;
+  word: string;
+  note: string;
 }
 
-/** Builds non-overlapping highlight segments. Marks are pinned to their own occurrence. */
-function buildSegments(
+const MARK_ORDER: readonly MarkKind[] = ['fact', 'turn', 'word'];
+
+/** Resolves dictionary annotations without overlapping each other (user marks are never dropped). */
+function resolveNonOverlappingAnnotations(
+  text: string,
+  annotations: ParagraphAnnotation[] | undefined
+): ResolvedAnnotation[] {
+  const candidates: ResolvedAnnotation[] = [];
+  for (const a of annotations || []) {
+    const w = a.word.trim();
+    if (!w) continue;
+    let from = 0;
+    let idx: number;
+    while ((idx = text.indexOf(w, from)) !== -1) {
+      candidates.push({ start: idx, end: idx + w.length, word: w, note: a.note });
+      from = idx + w.length;
+    }
+  }
+  candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+  const accepted: ResolvedAnnotation[] = [];
+  for (const c of candidates) {
+    if (!accepted.some((x) => c.start < x.end && x.start < c.end)) accepted.push(c);
+  }
+  return accepted.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Atomic span sweeping: preserves all overlapping/nested user marks while emitting
+ * start-only classes for pseudo-element glyphs (△/★) and single-tooltip annotations.
+ */
+function renderRichParagraphText(
   text: string,
   annotations: ParagraphAnnotation[] | undefined,
   paraMarks: TextAnnotationMark[]
-): Segment[] {
-  const candidates: Segment[] = [];
+): React.ReactNode {
+  const resolvedMarks: ResolvedMark[] = [];
   for (const m of paraMarks) {
     const t = m.text;
     if (!t) continue;
@@ -98,60 +131,64 @@ function buildSegments(
         ? m.startOffset
         : text.indexOf(t); // legacy marks without offset: first occurrence only
     if (start < 0) continue;
-    candidates.push({ start, end: start + t.length, kind: m.markType, key: m.id, priority: 0 });
+    resolvedMarks.push({ start, end: start + t.length, kind: m.markType });
   }
-  for (const a of annotations || []) {
-    const w = a.word.trim();
-    if (!w) continue;
-    let from = 0;
-    let idx: number;
-    while ((idx = text.indexOf(w, from)) !== -1) {
-      candidates.push({ start: idx, end: idx + w.length, kind: 'annotation', note: a.note, key: `a-${idx}-${w}`, priority: 1 });
-      from = idx + w.length;
-    }
-  }
-  candidates.sort(
-    (a, b) => a.priority - b.priority || b.end - b.start - (a.end - a.start) || a.start - b.start
-  );
-  const accepted: Segment[] = [];
-  for (const c of candidates) {
-    if (!accepted.some((x) => c.start < x.end && x.start < c.end)) accepted.push(c);
-  }
-  return accepted.sort((a, b) => a.start - b.start);
-}
 
-function renderRichParagraphText(
-  text: string,
-  annotations: ParagraphAnnotation[] | undefined,
-  paraMarks: TextAnnotationMark[]
-): React.ReactNode {
-  const segments = buildSegments(text, annotations, paraMarks);
-  if (segments.length === 0) return text;
+  const resolvedAnns = resolveNonOverlappingAnnotations(text, annotations);
+  if (resolvedMarks.length === 0 && resolvedAnns.length === 0) return text;
+
+  const pointSet = new Set<number>([0, text.length]);
+  for (const m of resolvedMarks) {
+    pointSet.add(m.start);
+    pointSet.add(m.end);
+  }
+  for (const a of resolvedAnns) {
+    pointSet.add(a.start);
+    pointSet.add(a.end);
+  }
+  const points = [...pointSet].sort((a, b) => a - b);
 
   const nodes: React.ReactNode[] = [];
-  let cursor = 0;
-  for (const seg of segments) {
-    if (seg.start > cursor) nodes.push(text.slice(cursor, seg.start));
-    const part = text.slice(seg.start, seg.end);
-    if (seg.kind === 'annotation') {
-      nodes.push(
-        <span key={seg.key} className="annotated-word">
-          {part}
-          <span className="note-tooltip">
-            <strong>{part}</strong>：{seg.note}
+  for (let i = 0; i < points.length - 1; i++) {
+    const start = points[i];
+    const end = points[i + 1];
+    if (start >= end) continue;
+
+    const part = text.slice(start, end);
+    const activeAnn = resolvedAnns.find((a) => a.start <= start && a.end >= end);
+    let inner: React.ReactNode = part;
+    if (activeAnn) {
+      inner =
+        activeAnn.start === start ? (
+          <span className="annotated-word">
+            {part}
+            <span className="note-tooltip">
+              <strong>{activeAnn.word}</strong>：{activeAnn.note}
+            </span>
           </span>
-        </span>
-      );
-    } else {
-      nodes.push(
-        <span key={seg.key} className={`inline-mark-${seg.kind}`}>
-          {part}
-        </span>
-      );
+        ) : (
+          <span className="annotated-word-cont">{part}</span>
+        );
     }
-    cursor = seg.end;
+
+    const activeMarks = resolvedMarks.filter((m) => m.start <= start && m.end >= end);
+    for (let k = MARK_ORDER.length - 1; k >= 0; k--) {
+      const kind = MARK_ORDER[k];
+      const ofKind = activeMarks.filter((m) => m.kind === kind);
+      if (ofKind.length === 0) continue;
+      const cls =
+        kind === 'fact' || ofKind.some((m) => m.start === start)
+          ? `inline-mark-${kind}`
+          : `inline-mark-${kind}-cont`;
+      inner = <span className={cls}>{inner}</span>;
+    }
+
+    nodes.push(
+      typeof inner === 'string'
+        ? inner
+        : React.cloneElement(inner as React.ReactElement, { key: `seg-${start}-${end}` })
+    );
   }
-  if (cursor < text.length) nodes.push(text.slice(cursor));
   return nodes;
 }
 
@@ -342,7 +379,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
               const quote =
                 picked && picked.text.length <= 200
                   ? picked.text
-                  : para.text.slice(0, 42) + (para.text.length > 42 ? '……' : '');
+                  : safeSliceUtf16(para.text, 42) + (para.text.length > 42 ? '……' : '');
               window.getSelection()?.removeAllRanges();
               onPickParagraphEvidence(para.index, quote);
             }}

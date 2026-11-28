@@ -32,7 +32,7 @@ html, body, #root {
   height: 100vh;
   overflow: hidden;
   font-family: var(--font-ui);
-  background: var(--bg-app);
+  background-color: var(--bg-app);
   color: var(--text-primary);
 }
 
@@ -51,39 +51,45 @@ button, input, textarea, select {
 /* Top Bar */
 .topbar {
   min-height: 54px;
-  background: var(--bg-topbar);
+  flex-shrink: 0;
+  background-color: var(--bg-topbar);
   color: var(--text-topbar);
   border-bottom: 2px solid var(--accent-gold);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 14px;
-  gap: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 6px 12px;
+  row-gap: 6px;
+  column-gap: 8px;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
   z-index: 30;
 }
 
-.topbar::-webkit-scrollbar {
-  display: none;
-}
-
 .topbar-group {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .topbar-group {
+    flex-wrap: wrap;
+  }
 }
 
 .brand-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-topbar);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 6px;
   cursor: pointer;
   font-weight: 600;
@@ -100,15 +106,18 @@ button, input, textarea, select {
 .passage-header-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .passage-title-top {
   font-family: var(--font-heading);
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 700;
-  letter-spacing: 0.3px;
-  max-width: 240px;
+  letter-spacing: 0.2px;
+  max-width: 210px;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -118,12 +127,13 @@ button, input, textarea, select {
 .genre-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 12px;
-  padding: 3px 9px;
+  padding: 3px 8px;
   border-radius: 999px;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .genre-green-prose, .genre-green-poetry {
   background: rgba(34, 139, 87, 0.25);
@@ -154,7 +164,7 @@ button, input, textarea, select {
   background: transparent;
   color: rgba(255, 255, 255, 0.72);
   border: none;
-  padding: 5px 9px;
+  padding: 4px 8px;
   font-size: 12px;
   font-weight: 600;
   border-radius: 5px;
@@ -171,13 +181,13 @@ button, input, textarea, select {
 }
 
 .seg-btn.active {
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   color: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
 .seg-btn.active-gold {
-  background: var(--accent-gold);
+  background-color: var(--accent-gold);
   color: #fff;
 }
 
@@ -185,13 +195,13 @@ button, input, textarea, select {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-topbar);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 5px 9px;
+  padding: 5px 8px;
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
 }
 
@@ -205,15 +215,37 @@ button, input, textarea, select {
   color: var(--text-topbar);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 6px;
-  padding: 5px 8px;
+  padding: 5px 7px;
   font-size: 12px;
   cursor: pointer;
-  max-width: 165px;
+  max-width: 145px;
 }
 
 .theme-select option {
   background: #281912;
   color: #F3E5C8;
+}
+
+/* Keep single-row comfort on 1440px viewports (including L3 timer); wrap cleanly below */
+@media (max-width: 1560px) {
+  .passage-title-top {
+    max-width: 148px;
+  }
+  .theme-select {
+    max-width: 120px;
+  }
+  .seg-btn {
+    padding: 4px 7px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .passage-title-top {
+    max-width: 220px;
+  }
+  .theme-select {
+    max-width: 155px;
+  }
 }
 
 /* Split Screen Main Container */
@@ -229,7 +261,7 @@ button, input, textarea, select {
 .left-pane {
   height: 100%;
   overflow-y: auto;
-  background: var(--bg-left-paper);
+  background-color: var(--bg-left-paper);
   color: var(--text-left-paper);
   padding: 28px 36px 80px;
   position: relative;
@@ -245,7 +277,7 @@ button, input, textarea, select {
 .split-resizer {
   width: 7px;
   cursor: col-resize;
-  background: var(--border-card);
+  background-color: var(--border-card);
   border-left: 1px solid rgba(0, 0, 0, 0.12);
   border-right: 1px solid rgba(0, 0, 0, 0.12);
   display: flex;
@@ -256,7 +288,7 @@ button, input, textarea, select {
 }
 
 .split-resizer:hover, .split-resizer.dragging {
-  background: var(--accent-gold);
+  background-color: var(--accent-gold);
 }
 
 .split-resizer::after {
@@ -269,7 +301,7 @@ button, input, textarea, select {
   flex: 1;
   height: 100%;
   overflow-y: auto;
-  background: var(--bg-right-panel);
+  background-color: var(--bg-right-panel);
   padding: 20px 24px 80px;
 }
 
@@ -307,7 +339,7 @@ button, input, textarea, select {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   color: #fff;
   padding: 10px 14px;
   border-radius: 8px;
@@ -410,7 +442,8 @@ button, input, textarea, select {
 }
 
 /* Poetry / Classical Hover Annotations */
-.annotated-word {
+.annotated-word,
+.annotated-word-cont {
   position: relative;
   border-bottom: 2px dotted var(--accent-gold);
   cursor: help;
@@ -424,7 +457,7 @@ button, input, textarea, select {
   bottom: 125%;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--bg-topbar);
+  background-color: var(--bg-topbar);
   color: var(--text-topbar);
   font-family: var(--font-ui);
   font-size: 12.5px;
@@ -453,7 +486,8 @@ button, input, textarea, select {
   border-bottom: 2.5px solid var(--mark-fact);
   background: rgba(27, 79, 114, 0.08);
 }
-.inline-mark-turn {
+.inline-mark-turn,
+.inline-mark-turn-cont {
   background: rgba(192, 86, 33, 0.15);
   border-bottom: 2px wavy var(--mark-turn);
   font-weight: 600;
@@ -461,7 +495,8 @@ button, input, textarea, select {
 .inline-mark-turn::before {
   content: '△';
 }
-.inline-mark-word {
+.inline-mark-word,
+.inline-mark-word-cont {
   background: rgba(108, 29, 95, 0.15);
   color: var(--mark-word);
   padding: 1px 4px;
@@ -487,7 +522,7 @@ button, input, textarea, select {
   font-size: 11.5px;
   padding: 2px 8px;
   border-radius: 99px;
-  background: var(--bg-card);
+  background-color: var(--bg-card);
   border: 1px solid var(--border-card);
 }
 .mark-chip.fact { border-left: 3px solid var(--mark-fact); color: var(--mark-fact); }
@@ -512,7 +547,7 @@ button, input, textarea, select {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: var(--bg-topbar);
+  background-color: var(--bg-topbar);
   color: var(--text-topbar);
   padding: 6px 8px;
   border-radius: 8px;
@@ -534,14 +569,14 @@ button, input, textarea, select {
   gap: 4px;
   white-space: nowrap;
 }
-.sel-action-btn.fact { background: var(--mark-fact); }
-.sel-action-btn.turn { background: var(--mark-turn); }
-.sel-action-btn.word { background: var(--mark-word); }
+.sel-action-btn.fact { background-color: var(--mark-fact); }
+.sel-action-btn.turn { background-color: var(--mark-turn); }
+.sel-action-btn.word { background-color: var(--mark-word); }
 .sel-action-btn:hover { filter: brightness(1.12); }
 
 /* Right Workspace Cards & Ornate Styles */
 .step-card {
-  background: var(--bg-card);
+  background-color: var(--bg-card);
   border: 1px solid var(--border-card);
   border-radius: 10px;
   margin-bottom: 14px;
@@ -588,7 +623,7 @@ button, input, textarea, select {
   font-weight: 700;
   font-size: 13px;
   color: #fff;
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   border-radius: 50%;
 }
 
@@ -599,7 +634,7 @@ button, input, textarea, select {
 
 :root[data-badge-style="ink-stamp"] .step-badge {
   border-radius: 4px;
-  background: var(--accent-gold);
+  background-color: var(--accent-gold);
   border: 1px solid rgba(255, 255, 255, 0.5);
 }
 
@@ -716,7 +751,7 @@ button, input, textarea, select {
 }
 
 .umbrella-pill.selected {
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   color: #fff;
   border-color: var(--accent-primary);
 }
@@ -771,7 +806,7 @@ button, input, textarea, select {
 .emotion-capsule {
   position: relative;
   border: 1px solid var(--border-card);
-  background: var(--bg-card);
+  background-color: var(--bg-card);
   color: var(--text-primary);
   padding: 4px 9px;
   border-radius: 999px;
@@ -785,7 +820,7 @@ button, input, textarea, select {
 }
 
 .emotion-capsule.selected {
-  background: var(--accent-gold);
+  background-color: var(--accent-gold);
   color: #fff;
   border-color: var(--accent-gold);
   font-weight: 600;
@@ -832,7 +867,7 @@ button, input, textarea, select {
 }
 
 .primary-btn {
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   color: #fff;
   border: 1px solid var(--accent-primary);
   padding: 7px 14px;
@@ -965,7 +1000,7 @@ button, input, textarea, select {
 }
 
 .modal-panel {
-  background: var(--bg-card);
+  background-color: var(--bg-card);
   color: var(--text-primary);
   border: 2px solid var(--accent-gold);
   border-radius: 12px;
@@ -980,7 +1015,7 @@ button, input, textarea, select {
 
 .modal-header {
   padding: 14px 20px;
-  background: var(--bg-topbar);
+  background-color: var(--bg-topbar);
   color: var(--text-topbar);
   display: flex;
   align-items: center;
@@ -1004,7 +1039,7 @@ button, input, textarea, select {
 
 .stat-bar-fill {
   height: 100%;
-  background: var(--accent-primary);
+  background-color: var(--accent-primary);
   border-radius: 99px;
 }
 
@@ -1045,7 +1080,7 @@ body.is-resizing * {
   line-height: 1.5;
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  background: var(--bg-topbar, #281912);
+  background-color: var(--bg-topbar, #281912);
   color: var(--text-topbar, #F3E5C8);
   border: 1px solid var(--accent-gold, #B6862C);
 }

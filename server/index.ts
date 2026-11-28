@@ -15,6 +15,7 @@ import {
   normalizeQuestion,
   normalizeSession,
   normalizeTheme,
+  safeSliceUtf16,
   validateAiBaseUrl,
 } from '../src/utils/schema.ts';
 
@@ -125,13 +126,12 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** Pure deterministic character sanitization (returns '' when no valid id characters remain). */
 function cleanIdChars(raw: unknown, maxLen = 80): string {
-  const s = String(raw ?? '')
+  const cleaned = String(raw ?? '')
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}_-]/gu, '-')
     .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, maxLen)
-    .replace(/-+$/g, '');
+    .replace(/^-+|-+$/g, '');
+  const s = safeSliceUtf16(cleaned, maxLen).replace(/-+$/g, '');
   if (!s) return '';
   return WINDOWS_RESERVED.test(s) ? `_${s}` : s;
 }
@@ -245,7 +245,7 @@ async function loadPassageIndex(warnings: string[] = []): Promise<PassageEntry[]
     if (used.has(idKey(id))) {
       const altBase = cleanedBase || `file-${createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
       const maxIdPrefix = Math.max(16, PASSAGE_LOAD_MAX - altBase.length - 1);
-      const idPrefix = id.slice(0, maxIdPrefix).replace(/-+$/, '') || 'passage';
+      const idPrefix = safeSliceUtf16(id, maxIdPrefix).replace(/-+$/, '') || 'passage';
       const alt = uniqueIn(cleanIdChars(`${idPrefix}-${altBase}`, PASSAGE_LOAD_MAX) || altBase, used);
       warnings.push(`题包 ${file} 的 ID「${id}」与其他题包重复，本次以「${alt}」载入`);
       id = alt;
@@ -269,7 +269,7 @@ async function savePassageUnique(pack: PassagePack): Promise<PassagePack> {
   let id = rawId;
 
   const nextConflictCandidate = () => {
-    const prefix = rawId.slice(0, PASSAGE_CONFLICT_PREFIX_MAX).replace(/-+$/, '') || 'passage';
+    const prefix = safeSliceUtf16(rawId, PASSAGE_CONFLICT_PREFIX_MAX).replace(/-+$/, '') || 'passage';
     return uniqueIn(`${prefix}-${Date.now().toString(36)}`, used);
   };
 
@@ -495,7 +495,7 @@ app.use((req, res, next) => {
     res.status(403).json({ error: '拒绝访问：跨站请求' });
     return;
   }
-  if (req.path.startsWith('/api') && req.headers['sec-fetch-site'] === 'cross-site') {
+  if (/^\/api(?:\/|$)/i.test(req.path) && req.headers['sec-fetch-site'] === 'cross-site') {
     res.status(403).json({ error: '拒绝访问：跨站请求' });
     return;
   }
@@ -652,14 +652,35 @@ app.put(
       if (!index.some((e) => e.pack.id === passageId)) {
         throw new HttpError(404, '篇目不存在（可能已被删除），本次进度未保存');
       }
-      const nextSession: SessionRecord = {
-        ...normalized,
-        id: `session-${passageId}`,
-        updatedAt: new Date().toISOString(),
-      };
       const file = sessionFileFor(passageId);
-      await withLock(fileLockKey(file), () => writeJsonAtomic(file, nextSession));
-      return nextSession;
+      return await withLock(fileLockKey(file), async () => {
+        let existingRaw: unknown;
+        try {
+          existingRaw = await readJsonOptional(file);
+        } catch {
+          existingRaw = undefined;
+        }
+        const existing = existingRaw !== undefined ? normalizeSession(existingRaw, passageId) : null;
+        const existingRev =
+          existing && typeof existing.rev === 'number' && Number.isInteger(existing.rev) && existing.rev > 0
+            ? existing.rev
+            : 0;
+        const incomingRev =
+          typeof normalized.rev === 'number' && Number.isInteger(normalized.rev) && normalized.rev >= 0
+            ? normalized.rev
+            : 0;
+        if (existing && existingRev > 0 && incomingRev < existingRev) {
+          return existing;
+        }
+        const nextSession: SessionRecord = {
+          ...normalized,
+          id: `session-${passageId}`,
+          rev: incomingRev,
+          updatedAt: new Date().toISOString(),
+        };
+        await writeJsonAtomic(file, nextSession);
+        return nextSession;
+      });
     });
     res.json(session);
   })
@@ -804,8 +825,18 @@ hitRubricIds 只能包含采分点列表中出现过的 id。
 学生的初答：${initialAnswer}`;
 
     const rawReply = await callOpenAICompatible(config, systemPrompt, userPrompt);
+    const parsed = parseLlmJson(rawReply);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      !Array.isArray((parsed as Record<string, unknown>).hitRubricIds) ||
+      typeof (parsed as Record<string, unknown>).socraticHint !== 'string'
+    ) {
+      throw new HttpError(502, '大模型返回的诊断格式不完整，请重试');
+    }
     const diagnosis = normalizeDiagnosis(
-      parseLlmJson(rawReply),
+      parsed,
       question.rubricPoints.map((r) => r.id)
     );
     res.json(diagnosis);

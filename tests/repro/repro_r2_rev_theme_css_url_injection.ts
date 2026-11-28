@@ -11,8 +11,8 @@ const ROOT_DIR = path.resolve(__dirname, '../..');
 async function main() {
   const css = await fs.readFile(path.join(ROOT_DIR, 'src', 'styles', 'global.css'), 'utf-8');
   assert.ok(
-    /\.left-pane\s*\{[\s\S]*?background:\s*var\(--bg-left-paper\)/.test(css),
-    'global.css evaluates --bg-left-paper inside CSS background shorthand'
+    !/background:\s*var\(--/i.test(css),
+    'global.css must not evaluate theme CSS variables inside background shorthand'
   );
 
   const maliciousTheme = {

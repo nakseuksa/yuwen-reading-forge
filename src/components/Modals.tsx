@@ -30,6 +30,8 @@ interface LibraryModalProps {
   activePassageId: string;
   onSelectPassage: (id: string) => void;
   onPassageAdded: (pack: PassagePack) => void;
+  onPassageDeleteStart?: (id: string) => void;
+  onPassageDeleteFailed?: (id: string) => void;
   onPassageDeleted: (id: string) => void;
   onClose: () => void;
 }
@@ -40,6 +42,8 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   activePassageId,
   onSelectPassage,
   onPassageAdded,
+  onPassageDeleteStart,
+  onPassageDeleteFailed,
   onPassageDeleted,
   onClose,
 }) => {
@@ -68,10 +72,12 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
     if (!window.confirm(`确定删除《${p.title}》吗？该篇的学习进度也会一并删除，且不可恢复。`)) return;
     setDeletingId(p.id);
     setError('');
+    onPassageDeleteStart?.(p.id);
     try {
       await api.deletePassage(p.id);
       onPassageDeleted(p.id);
     } catch (err) {
+      onPassageDeleteFailed?.(p.id);
       setError(`删除失败：${errorMessage(err)}`);
     } finally {
       setDeletingId(null);

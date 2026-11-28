@@ -278,10 +278,10 @@ async function main() {
   const { createRoot } = await import('react-dom/client');
   const { App } = await import('../../src/App');
 
-  let persistedOnServer: { step2SelectedIds?: string[]; updatedAt?: string } | null = null;
+  let persistedOnServer: { step2SelectedIds?: string[]; updatedAt?: string; rev?: number } | null = null;
   let inFlightSaves = 0;
   let maxConcurrentSaves = 0;
-  const putLog: Array<{ step2SelectedIds: string[]; keepalive: boolean }> = [];
+  const putLog: Array<{ step2SelectedIds: string[]; keepalive: boolean; rev?: number }> = [];
   let releaseFirstSave!: () => void;
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -366,9 +366,17 @@ async function main() {
     if (url.includes('/api/sessions/p1') && init?.method === 'PUT') {
       inFlightSaves += 1;
       maxConcurrentSaves = Math.max(maxConcurrentSaves, inFlightSaves);
-      const body = JSON.parse(String(init.body || '{}')) as { step2SelectedIds: string[]; updatedAt: string };
+      const body = JSON.parse(String(init.body || '{}')) as {
+        step2SelectedIds: string[];
+        updatedAt: string;
+        rev?: number;
+      };
       const callNum = putLog.length + 1;
-      putLog.push({ step2SelectedIds: body.step2SelectedIds, keepalive: Boolean(init.keepalive) });
+      putLog.push({
+        step2SelectedIds: body.step2SelectedIds,
+        keepalive: Boolean(init.keepalive),
+        rev: body.rev,
+      });
 
       if (callNum === 1) {
         // Hold v1 (step2SelectedIds: []) in-flight while user makes v2 and flushes
@@ -376,10 +384,22 @@ async function main() {
           releaseFirstSave = resolve;
         });
       }
-      // Like server/index.ts PUT /api/sessions/:passageId, last arrival writes disk
-      persistedOnServer = body;
+      // Server monotonic rev guard (mirrors server/index.ts PUT /api/sessions/:passageId):
+      // stale rev cannot overwrite a newer persisted rev.
+      const existingRev =
+        typeof persistedOnServer?.rev === 'number' && Number.isInteger(persistedOnServer.rev) && persistedOnServer.rev > 0
+          ? persistedOnServer.rev
+          : 0;
+      const incomingRev =
+        typeof body.rev === 'number' && Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : 0;
+      if (!persistedOnServer || existingRev <= 0 || incomingRev >= existingRev) {
+        persistedOnServer = body;
+      }
       inFlightSaves -= 1;
-      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(persistedOnServer), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     return new Response('{}', { status: 200 });
@@ -429,15 +449,23 @@ async function main() {
     console.log('[repro] maxConcurrentSaves:', maxConcurrentSaves);
     console.log('[repro] Final persistedOnServer.step2SelectedIds:', persistedOnServer?.step2SelectedIds);
 
-    assert.equal(
-      maxConcurrentSaves,
-      1,
-      `flush() bypassed saveChainRef and sent ${maxConcurrentSaves} concurrent PUT /api/sessions/p1 requests`
+    assert.equal(putLog.length, 2, `Expected 2 PUT requests (debounced v1 + flushed v2), got ${putLog.length}`);
+    assert.equal(putLog[1].keepalive, true, 'flush() must synchronously dispatch keepalive: true on page hide');
+    assert.ok(
+      typeof putLog[0].rev === 'number' &&
+        typeof putLog[1].rev === 'number' &&
+        putLog[1].rev > putLog[0].rev,
+      `Expected strictly increasing rev across v1 (${putLog[0].rev}) and flushed v2 (${putLog[1].rev})`
     );
     assert.deepEqual(
       persistedOnServer?.step2SelectedIds,
       ['A1'],
       `Older in-flight v1 overwrote newer flushed v2 on server: got ${JSON.stringify(persistedOnServer?.step2SelectedIds)}`
+    );
+    assert.equal(
+      persistedOnServer?.rev,
+      putLog[1].rev,
+      `Expected persisted rev ${putLog[1].rev}, got ${persistedOnServer?.rev}`
     );
   } finally {
     await React.act(async () => {

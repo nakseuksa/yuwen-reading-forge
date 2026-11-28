@@ -89,6 +89,10 @@ const posInt = (v: unknown): number | undefined => {
   const n = num(v, NaN);
   return Number.isInteger(n) && n > 0 ? n : undefined;
 };
+const nonNegInt = (v: unknown, fb = 0): number => {
+  const n = num(v, NaN);
+  return Number.isInteger(n) && n >= 0 ? n : fb;
+};
 const bool = (v: unknown, fb = false): boolean => (typeof v === 'boolean' ? v : fb);
 const oneOf = <T extends string>(v: unknown, list: readonly T[], fb: T): T =>
   (list as readonly unknown[]).includes(v) ? (v as T) : fb;
@@ -112,6 +116,43 @@ export function ownGet<T>(rec: Record<string, T> | null | undefined, key: string
 }
 
 const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Slices a string so its UTF-16 length is at most `maxCodeUnits` without
+ * splitting UTF-16 surrogate pairs or emitting lone surrogates.
+ */
+export function safeSliceUtf16(input: string, maxCodeUnits: number): string {
+  if (!input || !Number.isFinite(maxCodeUnits) || maxCodeUnits <= 0) return '';
+  const limit = Math.floor(maxCodeUnits);
+  if (input.length <= limit && !/[\uD800-\uDFFF]/.test(input)) return input;
+
+  let out = '';
+  let outLen = 0;
+  for (let i = 0; i < input.length; ) {
+    const code = input.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < input.length ? input.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        if (outLen + 2 > limit) break;
+        out += input.slice(i, i + 2);
+        outLen += 2;
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      i += 1;
+      continue;
+    }
+    if (outLen + 1 > limit) break;
+    out += input[i];
+    outLen += 1;
+    i += 1;
+  }
+  return out;
+}
 
 let uidCounter = 0;
 export function makeUid(prefix: string): string {
@@ -166,9 +207,10 @@ export function normalizeQuestion(
     .map(posInt)
     .filter((n): n is number => n !== undefined && (!paraIndexSet || paraIndexSet.has(n)));
 
+  const rawId = str(raw.id).trim();
   return {
-    // "__proto__" is rejected: question ids are used as keys of session.questionAttempts.
-    id: uniqueId((str(raw.id).trim() !== '__proto__' && str(raw.id).trim()) || `q${index + 1}`, usedIds),
+    // Prototype-chain keys are rejected: question ids are used as keys of session.questionAttempts.
+    id: uniqueId((rawId && !FORBIDDEN_RECORD_KEYS.has(rawId) ? rawId : '') || `q${index + 1}`, usedIds),
     type: oneOf(raw.type, QUESTION_TYPES, 'appreciation'),
     score: Math.max(0, num(raw.score, rubricSum)),
     stem,
@@ -288,6 +330,7 @@ export function createEmptySession(passageId: string): SessionRecord {
     id: `session-${passageId}`,
     passageId,
     updatedAt: new Date().toISOString(),
+    rev: 0,
     marks: [],
     examQuickAnchor: '',
     step1Slices: '',
@@ -404,6 +447,7 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
   return {
     ...base,
     updatedAt: str(raw.updatedAt) || base.updatedAt,
+    rev: nonNegInt(raw.rev, 0),
     marks,
     examQuickAnchor: str(raw.examQuickAnchor),
     step1Slices: str(raw.step1Slices),
@@ -426,6 +470,29 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
 
 /* ------------------------------ themes ------------------------------ */
 
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const SAFE_RGB_COLOR_RE =
+  /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*[,/]\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const SAFE_HSL_COLOR_RE =
+  /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|rad|grad|turn)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)%(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)%(?:\s*[,/]\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const SAFE_NAMED_COLOR_RE = /^[a-zA-Z]{1,30}$/;
+const UNSAFE_CSS_TOKEN_RE = /[;{}"'\\<>]|(?:url|expression|var)\s*\(/i;
+const UNSAFE_CSS_FONT_RE = /[;{}<>\\()\u0000-\u001f\u007f]|\/\*|\*\/|(?:url|expression|var)\s*\(/i;
+
+function isSafeCssColor(v: string): boolean {
+  if (UNSAFE_CSS_TOKEN_RE.test(v)) return false;
+  return (
+    SAFE_HEX_COLOR_RE.test(v) ||
+    SAFE_RGB_COLOR_RE.test(v) ||
+    SAFE_HSL_COLOR_RE.test(v) ||
+    SAFE_NAMED_COLOR_RE.test(v)
+  );
+}
+
+function isSafeCssFont(v: string): boolean {
+  return !UNSAFE_CSS_FONT_RE.test(v);
+}
+
 export function normalizeTheme(raw: unknown): NormalizeResult<ThemeConfig> {
   if (!isObj(raw)) return { ok: false, error: '主题不是合法的 JSON 对象' };
   const id = str(raw.id).trim();
@@ -438,7 +505,21 @@ export function normalizeTheme(raw: unknown): NormalizeResult<ThemeConfig> {
   const mergedColors = { ...DEFAULT_THEME_COLORS };
   for (const key of Object.keys(DEFAULT_THEME_COLORS) as (keyof ThemeConfig['colors'])[]) {
     const v = str(colors[key]).trim();
-    if (v) mergedColors[key] = v;
+    if (!v) continue;
+    if (!isSafeCssColor(v)) {
+      return { ok: false, error: `主题颜色「${key}」包含不安全的 CSS 值` };
+    }
+    mergedColors[key] = v;
+  }
+
+  const normalizedFonts = { ...DEFAULT_THEME_FONTS };
+  for (const key of Object.keys(DEFAULT_THEME_FONTS) as (keyof ThemeConfig['fonts'])[]) {
+    const v = str(fonts[key]).trim();
+    if (!v) continue;
+    if (!isSafeCssFont(v)) {
+      return { ok: false, error: `主题字体「${key}」包含不安全的 CSS 值` };
+    }
+    normalizedFonts[key] = v;
   }
 
   return {
@@ -449,11 +530,7 @@ export function normalizeTheme(raw: unknown): NormalizeResult<ThemeConfig> {
       name,
       description: str(raw.description) || undefined,
       isBuiltIn: raw.isBuiltIn === true ? true : undefined,
-      fonts: {
-        reading: str(fonts.reading).trim() || DEFAULT_THEME_FONTS.reading,
-        ui: str(fonts.ui).trim() || DEFAULT_THEME_FONTS.ui,
-        heading: str(fonts.heading).trim() || DEFAULT_THEME_FONTS.heading,
-      },
+      fonts: normalizedFonts,
       colors: mergedColors,
       decorations: {
         paperVignette: bool(deco.paperVignette, true),
@@ -564,6 +641,6 @@ export function normalizeDiagnosis(raw: unknown, validRubricIds: string[]): { hi
   const hits = Array.isArray(src.hitRubricIds) ? src.hitRubricIds : [];
   return {
     hitRubricIds: [...new Set(hits.filter((x): x is string => typeof x === 'string' && valid.has(x)))],
-    socraticHint: str(src.socraticHint).trim().slice(0, 400),
+    socraticHint: safeSliceUtf16(str(src.socraticHint).trim(), 400),
   };
 }

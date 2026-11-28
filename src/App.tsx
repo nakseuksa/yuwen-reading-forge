@@ -41,6 +41,8 @@ export const App: React.FC = () => {
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
   const [passages, setPassages] = useState<PassagePack[]>([]);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const passagesRef = useRef<PassagePack[]>([]);
+  const deletingPassageIdsRef = useRef(new Set<string>());
 
   const [activePassageId, setActivePassageId] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('challenge');
@@ -81,6 +83,7 @@ export const App: React.FC = () => {
         setArchetypes(data.archetypes);
         setEmotions(data.emotions);
         setThemes(data.themes);
+        passagesRef.current = data.passages;
         setPassages(data.passages);
         setSessions(data.sessions);
         setWarnings(data.warnings ?? []);
@@ -114,12 +117,19 @@ export const App: React.FC = () => {
       setConfig((prev) => (prev ? { ...prev, ...rest } : prev));
       try {
         const saved = await api.saveConfig(partial);
-        confirmedConfigRef.current = saved;
-        if (seq === configSeqRef.current) setConfig(saved);
+        if (seq === configSeqRef.current) {
+          confirmedConfigRef.current = saved;
+          setConfig(saved);
+        }
         return true;
       } catch (err) {
         if (seq === configSeqRef.current && confirmedConfigRef.current) {
-          setConfig(confirmedConfigRef.current);
+          const rollback = confirmedConfigRef.current;
+          setConfig(rollback);
+          setScaffoldLevel(rollback.defaultScaffoldLevel || 'L1');
+          const rollbackWidth = rollback.leftPaneWidthPercent || 46;
+          leftWidthRef.current = rollbackWidth;
+          setLeftWidthPct(rollbackWidth);
         }
         notify(`设置保存失败：${errorMessage(err)}`);
         return false;
@@ -169,23 +179,44 @@ export const App: React.FC = () => {
   const saveTimersRef = useRef(new Map<string, number>());
   const saveChainRef = useRef(new Map<string, Promise<void>>());
 
+  useEffect(() => {
+    passagesRef.current = passages;
+  }, [passages]);
+
+  const isPassageWritable = useCallback(
+    (passageId: string) =>
+      !deletingPassageIdsRef.current.has(passageId) &&
+      passagesRef.current.some((p) => p.id === passageId),
+    []
+  );
+
+  const clearPendingSessionSave = useCallback((passageId: string) => {
+    const pending = saveTimersRef.current.get(passageId);
+    if (pending !== undefined) window.clearTimeout(pending);
+    saveTimersRef.current.delete(passageId);
+    dirtyRef.current.delete(passageId);
+  }, []);
+
   /** Saves the *latest* state of one session; saves of the same session are chained (never reordered). */
   const persistSession = useCallback(
     (passageId: string) => {
       saveTimersRef.current.delete(passageId);
+      if (!isPassageWritable(passageId)) return;
       const prevChain = saveChainRef.current.get(passageId) ?? Promise.resolve();
       const nextChain = prevChain.then(async () => {
+        if (!isPassageWritable(passageId)) return;
         const latest = sessionsRef.current.find((s) => s.passageId === passageId);
         if (!latest) return;
         try {
           await api.saveSession(latest);
         } catch (err) {
+          if (!isPassageWritable(passageId)) return;
           notify(`学习进度保存失败：${errorMessage(err)}`);
         }
       });
       saveChainRef.current.set(passageId, nextChain);
     },
-    [notify]
+    [isPassageWritable, notify]
   );
 
   // Per-session debounce: editing passage B never cancels the pending save of passage A.
@@ -193,6 +224,7 @@ export const App: React.FC = () => {
     sessionsRef.current = sessions;
     if (dirtyRef.current.size === 0) return;
     for (const pid of dirtyRef.current) {
+      if (!isPassageWritable(pid)) continue;
       const existing = saveTimersRef.current.get(pid);
       if (existing !== undefined) window.clearTimeout(existing);
       saveTimersRef.current.set(
@@ -201,13 +233,14 @@ export const App: React.FC = () => {
       );
     }
     dirtyRef.current.clear();
-  }, [sessions, persistSession]);
+  }, [sessions, isPassageWritable, persistSession]);
 
   // Flush pending saves when the tab is hidden / closed.
   useEffect(() => {
     const flush = () => {
       for (const [pid, handle] of saveTimersRef.current) {
         window.clearTimeout(handle);
+        if (!isPassageWritable(pid)) continue;
         const latest = sessionsRef.current.find((s) => s.passageId === pid);
         if (latest) api.saveSession(latest, { keepalive: true }).catch(() => undefined);
       }
@@ -222,26 +255,32 @@ export const App: React.FC = () => {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [isPassageWritable]);
 
   /** True functional update: the updater always receives the latest committed session. */
-  const updateSession = useCallback((passageId: string, updater: SessionUpdater) => {
-    dirtyRef.current.add(passageId);
-    setSessions((prev) => {
-      const idx = prev.findIndex((s) => s.passageId === passageId);
-      const base = idx === -1 ? createEmptySession(passageId) : prev[idx];
-      const next: SessionRecord = {
-        ...updater(base),
-        id: `session-${passageId}`,
-        passageId,
-        updatedAt: new Date().toISOString(),
-      };
-      if (idx === -1) return [next, ...prev];
-      const copy = prev.slice();
-      copy[idx] = next;
-      return copy;
-    });
-  }, []);
+  const updateSession = useCallback(
+    (passageId: string, updater: SessionUpdater) => {
+      if (!isPassageWritable(passageId)) return;
+      dirtyRef.current.add(passageId);
+      setSessions((prev) => {
+        if (!isPassageWritable(passageId)) return prev;
+        const idx = prev.findIndex((s) => s.passageId === passageId);
+        const base = idx === -1 ? createEmptySession(passageId) : prev[idx];
+        const next: SessionRecord = {
+          ...updater(base),
+          id: `session-${passageId}`,
+          passageId,
+          rev: (base.rev ?? 0) + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        if (idx === -1) return [next, ...prev];
+        const copy = prev.slice();
+        copy[idx] = next;
+        return copy;
+      });
+    },
+    [isPassageWritable]
+  );
 
   const activePassage = passages.find((p) => p.id === activePassageId) || passages[0] || null;
   const activePassageKey = activePassage?.id ?? '';
@@ -357,6 +396,7 @@ export const App: React.FC = () => {
 
   const handlePassageAdded = (pack: PassagePack) => {
     libraryMutationRef.current += 1;
+    passagesRef.current = [pack, ...passagesRef.current.filter((p) => p.id !== pack.id)];
     setPassages((prev) => [pack, ...prev.filter((p) => p.id !== pack.id)]);
   };
 
@@ -371,6 +411,7 @@ export const App: React.FC = () => {
       const data = await api.bootstrap();
       // An add/delete happened while scanning: the scan result may be stale, keep local list.
       if (libraryMutationRef.current !== mutationAtStart) return;
+      passagesRef.current = data.passages;
       setPassages(data.passages);
       setThemes(data.themes);
       setSessions((prev) => {
@@ -387,14 +428,26 @@ export const App: React.FC = () => {
     if (activeModal === 'library') void refreshLibrary();
   }, [activeModal, refreshLibrary]);
 
+  const handlePassageDeleteStart = useCallback(
+    (id: string) => {
+      deletingPassageIdsRef.current.add(id);
+      clearPendingSessionSave(id);
+    },
+    [clearPendingSessionSave]
+  );
+
+  const handlePassageDeleteFailed = useCallback((id: string) => {
+    deletingPassageIdsRef.current.delete(id);
+  }, []);
+
   const handlePassageDeleted = (id: string) => {
     libraryMutationRef.current += 1;
-    const pending = saveTimersRef.current.get(id);
-    if (pending !== undefined) window.clearTimeout(pending);
-    saveTimersRef.current.delete(id);
-    dirtyRef.current.delete(id);
+    deletingPassageIdsRef.current.delete(id);
+    clearPendingSessionSave(id);
+    saveChainRef.current.delete(id);
 
-    const remaining = passages.filter((p) => p.id !== id);
+    const remaining = passagesRef.current.filter((p) => p.id !== id);
+    passagesRef.current = remaining;
     // Functional update: concurrent deletions never resurrect each other from a stale closure.
     setPassages((prev) => prev.filter((p) => p.id !== id));
     setSessions((prev) => prev.filter((s) => s.passageId !== id));
@@ -566,6 +619,8 @@ export const App: React.FC = () => {
             activePassageId={activePassage?.id || ''}
             onSelectPassage={selectPassage}
             onPassageAdded={handlePassageAdded}
+            onPassageDeleteStart={handlePassageDeleteStart}
+            onPassageDeleteFailed={handlePassageDeleteFailed}
             onPassageDeleted={handlePassageDeleted}
             onClose={closeModal}
           />

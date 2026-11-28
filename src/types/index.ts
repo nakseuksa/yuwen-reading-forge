@@ -180,6 +180,8 @@ export interface SessionRecord {
   id: string;
   passageId: string;
   updatedAt: string;
+  /** Monotonic per-client revision number used by the server to reject stale out-of-order saves. */
+  rev?: number;
   marks: TextAnnotationMark[];
   examQuickAnchor: string;
   step1Slices: string;
