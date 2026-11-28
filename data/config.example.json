@@ -1,0 +1,11 @@
+{
+  "activeThemeId": "hogwarts-parchment",
+  "defaultScaffoldLevel": "L1",
+  "readingFontSize": 19,
+  "leftPaneWidthPercent": 46,
+  "ai": {
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "apiKey": "",
+    "model": "deepseek/deepseek-chat"
+  }
+}

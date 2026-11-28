@@ -1,0 +1,33 @@
+{
+  "id": "ravenclaw-astronomy",
+  "name": "拉文克劳观星塔（哈利波特·睿智蓝铜）",
+  "description": "星夜深蓝顶栏配古铜纹饰与柔和羊皮书页，沉静专注的学者氛围",
+  "isBuiltIn": true,
+  "fonts": {
+    "reading": "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+    "ui": "'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+    "heading": "Georgia, 'Noto Serif SC', 'Songti SC', serif"
+  },
+  "colors": {
+    "appBg": "#101827",
+    "topBarBg": "#162238",
+    "topBarText": "#E8EEF7",
+    "leftPaperBg": "#F3EFE4",
+    "leftPaperText": "#1F2633",
+    "rightPanelBg": "#E6E9F0",
+    "cardBg": "#FAFBFD",
+    "cardBorder": "#B3BFCF",
+    "textPrimary": "#1F2633",
+    "textMuted": "#526075",
+    "accentPrimary": "#1E3A6E",
+    "accentGold": "#A87932",
+    "markFact": "#0F5288",
+    "markTurn": "#B85D19",
+    "markWord": "#5B2C6F"
+  },
+  "decorations": {
+    "paperVignette": true,
+    "cornerStyle": "ornate-gold",
+    "stepBadgeStyle": "wax-seal"
+  }
+}

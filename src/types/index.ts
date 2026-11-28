@@ -1,0 +1,217 @@
+export type ScaffoldLevel = 'L1' | 'L2' | 'L3';
+export type ViewMode = 'challenge' | 'guide';
+export type GenreLight = 'green-prose' | 'green-poetry' | 'yellow-classical' | 'red-nonliterary';
+export type QuestionType = 'summary' | 'appreciation' | 'meaning' | 'psychology' | 'character' | 'function';
+export type WordLens = 'swap-compare' | 'daily-assoc' | 'contrast-tension';
+export type StepTag = 'shell' | 'step1' | 'step2' | 'step4' | 'step5';
+
+export interface ArchetypeItem {
+  id: string;
+  side: 'A' | 'B';
+  domain: string;
+  title: string;
+  humanExperience: string;
+  sloganTrap: string;
+  textbookAnchors: string[];
+  examWeightNote: string;
+}
+
+export interface SubEmotionItem {
+  word: string;
+  perspective: 'character' | 'author';
+  intensity: 1 | 2 | 3;
+  kidScene: string;
+}
+
+export interface EmotionUmbrella {
+  id: string;
+  name: string;
+  subtitle: string;
+  plutchikAxis: string;
+  subEmotions: SubEmotionItem[];
+}
+
+export interface ThemeConfig {
+  id: string;
+  name: string;
+  description?: string;
+  isBuiltIn?: boolean;
+  fonts: {
+    reading: string;
+    ui: string;
+    heading: string;
+  };
+  colors: {
+    appBg: string;
+    topBarBg: string;
+    topBarText: string;
+    leftPaperBg: string;
+    leftPaperText: string;
+    rightPanelBg: string;
+    cardBg: string;
+    cardBorder: string;
+    textPrimary: string;
+    textMuted: string;
+    accentPrimary: string;
+    accentGold: string;
+    markFact: string;
+    markTurn: string;
+    markWord: string;
+  };
+  decorations: {
+    paperVignette: boolean;
+    cornerStyle: 'ornate-gold' | 'classic-line' | 'minimal-round';
+    stepBadgeStyle: 'wax-seal' | 'ink-stamp' | 'modern-pill';
+  };
+}
+
+export interface ParagraphAnnotation {
+  word: string;
+  note: string;
+}
+
+export interface PassageParagraph {
+  index: number;
+  text: string;
+  annotations?: ParagraphAnnotation[];
+}
+
+export interface RubricPoint {
+  id: string;
+  stepTag: StepTag;
+  score: number;
+  criterionHint: string;
+}
+
+export interface PassageQuestion {
+  id: string;
+  type: QuestionType;
+  score: number;
+  stem: string;
+  targetParaIndices: number[];
+  formulaHint: string;
+  rubricPoints: RubricPoint[];
+  modelAnswer: string;
+  modelAnswerBreakdown: {
+    tag: string;
+    stepTag: StepTag;
+    text: string;
+  }[];
+}
+
+export interface ParentGuide {
+  step1Facts: string[];
+  pitfallAlert: string;
+  step2ArchetypeIds: string[];
+  step2ExperienceNote: string;
+  step3UmbrellaIds: string[];
+  step4SubEmotions: {
+    word: string;
+    perspective: 'character' | 'author';
+    evidenceParaIndex: number;
+    evidenceQuote: string;
+  }[];
+  step5KeyWords: {
+    word: string;
+    paraIndex: number;
+    lens: WordLens;
+    analysis: string;
+  }[];
+  socraticPrompts: string[];
+  classicalGlossary?: { word: string; meaning: string }[];
+}
+
+export interface PassagePack {
+  id: string;
+  title: string;
+  author?: string;
+  dynastyOrPeriod?: string;
+  gradeLevel: '6年级' | '7年级' | '8年级' | '9年级';
+  genreLight: GenreLight;
+  genreLabel: string;
+  isSeed?: boolean;
+  createdAt?: string;
+  paragraphs: PassageParagraph[];
+  parentGuide: ParentGuide;
+  questions: PassageQuestion[];
+}
+
+export interface TextAnnotationMark {
+  id: string;
+  paraIndex: number;
+  text: string;
+  markType: 'fact' | 'turn' | 'word';
+  createdAt: string;
+}
+
+export interface SelectedSubEmotion {
+  word: string;
+  umbrellaId: string;
+  perspective: 'character' | 'author';
+  evidenceParaIndex?: number;
+  evidenceQuote?: string;
+}
+
+export interface Step5ProbeRecord {
+  id: string;
+  word: string;
+  paraIndex?: number;
+  lens: WordLens;
+  note: string;
+}
+
+export interface QuestionAttempt {
+  questionId: string;
+  selectedForPractice: boolean;
+  initialAnswer: string;
+  initialSubmitted: boolean;
+  hitRubricIds: string[];
+  aiSocraticHint?: string;
+  upgradedAnswer: string;
+  upgradeCompleted: boolean;
+  needsReviewFlag: boolean;
+}
+
+export interface SessionRecord {
+  id: string;
+  passageId: string;
+  updatedAt: string;
+  marks: TextAnnotationMark[];
+  examQuickAnchor: string;
+  step1Slices: string;
+  step1VerifiedZeroHallucination: boolean;
+  step1UnlockedNext: boolean;
+  step2BlindGuess: string;
+  step2SelectedIds: string[];
+  step2CustomNote: string;
+  step2UnlockedNext: boolean;
+  step3SelectedUmbrellaIds: string[];
+  step4BlindGuess: string;
+  step4SelectedEmotions: SelectedSubEmotion[];
+  step4CompositeDraft: string;
+  step4UnlockedNext: boolean;
+  step5Probes: Step5ProbeRecord[];
+  step5UnlockedNext: boolean;
+  questionAttempts: Record<string, QuestionAttempt>;
+}
+
+export interface AppConfig {
+  activeThemeId: string;
+  defaultScaffoldLevel: ScaffoldLevel;
+  readingFontSize: number;
+  leftPaneWidthPercent: number;
+  ai: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+  };
+}
+
+export interface BootstrapPayload {
+  config: AppConfig;
+  archetypes: ArchetypeItem[];
+  emotions: EmotionUmbrella[];
+  themes: ThemeConfig[];
+  passages: PassagePack[];
+  sessions: SessionRecord[];
+}

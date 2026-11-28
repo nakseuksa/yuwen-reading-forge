@@ -1,0 +1,138 @@
+[
+  {
+    "id": "U1",
+    "name": "伞1｜欣喜 · 期盼 · 豪迈",
+    "subtitle": "正向趋近与能量高涨",
+    "plutchikAxis": "期待 Anticipation + 喜悦 Joy",
+    "subEmotions": [
+      { "word": "好奇憧憬", "perspective": "character", "intensity": 1, "kidScene": "听说周末要去一个神秘新地方，脑子里不停想象会有多好玩" },
+      { "word": "急切期盼", "perspective": "character", "intensity": 2, "kidScene": "像《那个星期天》一早醒来巴不得妈妈下一秒就牵自己出门" },
+      { "word": "雀跃欢快", "perspective": "character", "intensity": 2, "kidScene": "愿望突然实现，走路都忍不住一蹦一跳的轻快劲儿" },
+      { "word": "如释重负", "perspective": "character", "intensity": 2, "kidScene": "悬了一整天的石头终于落地，长长舒出一口气" },
+      { "word": "踏实安心", "perspective": "character", "intensity": 1, "kidScene": "黑夜里看到家人提着灯走过来，心里瞬间不慌了" },
+      { "word": "自信笃定", "perspective": "character", "intensity": 2, "kidScene": "靠自己迈出最难一步后，心里稳稳知道“我能行”" },
+      { "word": "欣喜若狂", "perspective": "character", "intensity": 3, "kidScene": "梦寐以求却以为绝不可能得到的东西突然捧在手心里的狂喜" },
+      { "word": "热爱陶醉", "perspective": "author", "intensity": 2, "kidScene": "作者完全沉浸在眼前美好的春景或乡情里不愿醒来" },
+      { "word": "欣慰喜悦", "perspective": "author", "intensity": 2, "kidScene": "看着晚辈成长或事情朝好方向发展时，嘴角露出的温和笑意" },
+      { "word": "豪迈激昂", "perspective": "author", "intensity": 3, "kidScene": "诗词中驰骋沙场、胸怀万里河山的热血沸腾感" },
+      { "word": "乐观昂扬", "perspective": "author", "intensity": 3, "kidScene": "哪怕身处低谷，依然坚信“病树前头万木春”的向上锐气" }
+    ]
+  },
+  {
+    "id": "U2",
+    "name": "伞2｜感动 · 爱敬 · 悲悯",
+    "subtitle": "正向联结与利他共鸣",
+    "plutchikAxis": "信任 Trust + 喜悦 Joy = 爱与感念",
+    "subEmotions": [
+      { "word": "亲昵依恋", "perspective": "character", "intensity": 1, "kidScene": "像小时候钻进外婆怀里闻着熟悉味道不想撒手" },
+      { "word": "心头一暖", "perspective": "character", "intensity": 1, "kidScene": "受冷落时别人悄悄递来一杯热水，心里化开一块冰" },
+      { "word": "体谅心疼", "perspective": "character", "intensity": 2, "kidScene": "突然看见父母斑白鬓角或笨拙背影，不再赌气只剩心酸心疼" },
+      { "word": "感激涕零", "perspective": "character", "intensity": 3, "kidScene": "别人在自己最难时拉了一把，感动得眼泪止不住" },
+      { "word": "由衷钦佩", "perspective": "author", "intensity": 2, "kidScene": "发自内心地服气、佩服对方的人格或精湛手艺" },
+      { "word": "崇敬歌颂", "perspective": "author", "intensity": 3, "kidScene": "面对英雄或高尚品格，仰望并庄重赞美" },
+      { "word": "深切同情", "perspective": "author", "intensity": 2, "kidScene": "看见不幸之人的苦难，站在他身边替他难受" },
+      { "word": "悲悯情怀", "perspective": "author", "intensity": 3, "kidScene": "比普通同情更深一层：既心疼小人物受苦，又尊重他的灵魂尊严" },
+      { "word": "珍视感念", "perspective": "author", "intensity": 2, "kidScene": "把当年别人给过的一点点好，像宝贝一样记了一辈子" }
+    ]
+  },
+  {
+    "id": "U3",
+    "name": "伞3｜悲伤 · 失落 · 愧悔",
+    "subtitle": "丧失受挫与自我归因",
+    "plutchikAxis": "悲伤 Sadness + 懊悔 Remorse",
+    "subEmotions": [
+      { "word": "扫兴失落", "perspective": "character", "intensity": 1, "kidScene": "满心期待的春游突然取消，像气球被扎漏了气" },
+      { "word": "委屈辛酸", "perspective": "character", "intensity": 2, "kidScene": "明明没做错却被误解冷落，鼻子发酸强忍着不哭出来" },
+      { "word": "沮丧灰心", "perspective": "character", "intensity": 2, "kidScene": "努力了好几次还是搞砸，提不起一点精神" },
+      { "word": "隐忍克制的痛楚", "perspective": "character", "intensity": 3, "kidScene": "心里痛得像刀割，嘴上却咬紧牙关装作没事（如老支书、母亲）" },
+      { "word": "羞愧难当", "perspective": "character", "intensity": 2, "kidScene": "自己小心眼或撒谎被善意戳破，恨不得找条地缝钻进去" },
+      { "word": "愧疚自责", "perspective": "character", "intensity": 3, "kidScene": "怪自己当时太不懂事伤了最爱自己的人，心里像压着铅块" },
+      { "word": "悔恨交加", "perspective": "character", "intensity": 3, "kidScene": "做错事已经永远无法补救（如《风筝》《猫》），又后悔又痛恨自己" },
+      { "word": "痛惜惋惜", "perspective": "author", "intensity": 2, "kidScene": "美好的事物或有才华的人被毁掉，替他感到心痛可惜" },
+      { "word": "愧怍不安", "perspective": "author", "intensity": 3, "kidScene": "像《老王》结尾：幸运者面对不幸者的善良，觉得自己做得太少而良心不安" },
+      { "word": "物是人非的苍凉", "perspective": "author", "intensity": 3, "kidScene": "老房子老树还在，当年一起笑闹的人却不在了或全变了" },
+      { "word": "哀恸悲怆", "perspective": "author", "intensity": 3, "kidScene": "面对至亲离世或山河破碎时深沉浩大的悲痛" }
+    ]
+  },
+  {
+    "id": "U4",
+    "name": "伞4｜怀念 · 眷恋 · 孤寂",
+    "subtitle": "时空阻隔与归属缺失",
+    "plutchikAxis": "依恋分离与中式乡愁羁旅",
+    "subEmotions": [
+      { "word": "陌生疏离", "perspective": "character", "intensity": 1, "kidScene": "久别重逢却突然客气生分起来（如闰土叫出一声“老爷”）" },
+      { "word": "无人理解的落寞", "perspective": "character", "intensity": 2, "kidScene": "周围热热闹闹，却没有一个人真正懂自己心事的孤单" },
+      { "word": "寄人篱下的凄清", "perspective": "character", "intensity": 2, "kidScene": "客居外地或别人屋檐下，小心翼翼没有归属感的冷清" },
+      { "word": "依依不舍", "perspective": "character", "intensity": 2, "kidScene": "送别时一步三回头，话说了十遍还舍不得松手" },
+      { "word": "眷恋追忆", "perspective": "author", "intensity": 2, "kidScene": "隔着很多年回头温习童年故乡，满心温柔的不舍" },
+      { "word": "怅然若失", "perspective": "author", "intensity": 2, "kidScene": "心里空落落的，好像丢了一件再也找不回来的珍贵东西" },
+      { "word": "羁旅孤寂", "perspective": "author", "intensity": 3, "kidScene": "古诗词里孤舟寒夜漂泊异乡、天地间只剩自己一人的凄孤" },
+      { "word": "故园乡愁", "perspective": "author", "intensity": 3, "kidScene": "听见笛声或看见大雁南飞，瞬间涌起的浓浓思乡情" },
+      { "word": "怀古伤今的浩叹", "perspective": "author", "intensity": 3, "kidScene": "看着历史兴亡遗迹，对时光无情与现实处境发出的深沉叹息" }
+    ]
+  },
+  {
+    "id": "U5",
+    "name": "伞5｜焦虑 · 纠结 · 惊惧",
+    "subtitle": "不确定冲突与威胁防御",
+    "plutchikAxis": "恐惧 Fear + 警觉拉锯",
+    "subEmotions": [
+      { "word": "疑惑纳闷", "perspective": "character", "intensity": 1, "kidScene": "看到反常举动心里直犯嘀咕：他到底在干嘛？" },
+      { "word": "局促难安", "perspective": "character", "intensity": 2, "kidScene": "手脚都不知道往哪儿放，坐立不安、自卑窘迫（如父亲坐上高台阶）" },
+      { "word": "迟疑犹豫", "perspective": "character", "intensity": 2, "kidScene": "手伸出去又缩回来，迈不出步子的摇摆" },
+      { "word": "患得患失的忐忑", "perspective": "character", "intensity": 2, "kidScene": "既盼着好结果又怕希望落空，心像揣了只小兔子七上八下" },
+      { "word": "欲言又止的挣扎", "perspective": "character", "intensity": 2, "kidScene": "话到嘴边滚了好几圈，碍于面子或怕伤人又硬生生咽回去" },
+      { "word": "心急如焚", "perspective": "character", "intensity": 3, "kidScene": "时间一分一秒溜走，急得额头冒汗像火烧眉毛" },
+      { "word": "惊恐战栗", "perspective": "character", "intensity": 3, "kidScene": "站在悬崖边或洪水前，双腿发抖、大脑一片空白的恐惧" },
+      { "word": "深切忧虑", "perspective": "author", "intensity": 2, "kidScene": "对亲人安危、传统文化消逝或社会风气感到的隐隐担忧" },
+      { "word": "忧国忧民的沉重", "perspective": "author", "intensity": 3, "kidScene": "自己还在淋雨受冻，心里却全在发愁天下老百姓怎么熬过寒冬" }
+    ]
+  },
+  {
+    "id": "U6",
+    "name": "伞6｜惊叹 · 震撼 · 敬畏",
+    "subtitle": "认知冲击与崇高体验",
+    "plutchikAxis": "惊讶 Surprise + 恐惧 Fear = 敬畏 Awe",
+    "subEmotions": [
+      { "word": "意外错愕", "perspective": "character", "intensity": 1, "kidScene": "事情完全出乎预料，当场愣住两秒没反应过来" },
+      { "word": "刮目相看", "perspective": "character", "intensity": 2, "kidScene": "原本看不起的人竟然办成了大事，彻底推翻了之前的偏见（如阿长买书）" },
+      { "word": "心灵震颤", "perspective": "character", "intensity": 3, "kidScene": "被眼前的一幕深深击中心脏，半天说不出话来" },
+      { "word": "恍然大悟（顿悟）", "perspective": "character", "intensity": 2, "kidScene": "一直想不通的死结突然被一个细节敲醒，一下子全明白了" },
+      { "word": "惊叹与敬畏", "perspective": "author", "intensity": 3, "kidScene": "在大自然排山倒海的力量或绝境生命力面前，感到人类渺小而心生敬重" },
+      { "word": "肃然起敬", "perspective": "author", "intensity": 3, "kidScene": "收起原本的随便态度，不由自主地端正神色产生深深敬意" }
+    ]
+  },
+  {
+    "id": "U7",
+    "name": "伞7｜反感 · 愤怒 · 讽刺",
+    "subtitle": "边界对抗与价值否定",
+    "plutchikAxis": "厌恶 Disgust + 愤怒 Anger = 蔑视/批判",
+    "subEmotions": [
+      { "word": "嫌弃厌烦", "perspective": "character", "intensity": 1, "kidScene": "【欲扬先抑高频】嫌对方啰嗦、规矩多、土气，觉得真烦人" },
+      { "word": "排斥抵触", "perspective": "character", "intensity": 2, "kidScene": "心里筑起一堵墙，故意冷着脸不肯配合" },
+      { "word": "轻视不屑", "perspective": "character", "intensity": 2, "kidScene": "打心底瞧不起对方，觉得“就凭他也配？”" },
+      { "word": "恼羞成怒", "perspective": "character", "intensity": 2, "kidScene": "被戳中痛处丢了面子，把心虚变成发脾气" },
+      { "word": "义愤填膺", "perspective": "character", "intensity": 3, "kidScene": "看到不公平或欺负弱小的事，满胸膛都是正义的怒火" },
+      { "word": "冷峻讽刺", "perspective": "author", "intensity": 2, "kidScene": "作者不直接破口大骂，而是用平静甚至幽默的笔把势利小人的丑态剥给人看" },
+      { "word": "鄙夷不齿", "perspective": "author", "intensity": 3, "kidScene": "对见风使舵、唯利是图的虚伪嘴脸感到恶心与看不起" },
+      { "word": "批判鞭挞", "perspective": "author", "intensity": 3, "kidScene": "对吃人的旧制度、冷漠世风发起严厉深刻的揭露与谴责" },
+      { "word": "哀其不幸，怒其不争", "perspective": "author", "intensity": 3, "kidScene": "鲁迅式复合态度：既可怜底层人受压迫，又气愤他们麻木不肯醒来反抗" },
+      { "word": "壮志难酬的悲愤", "perspective": "author", "intensity": 3, "kidScene": "满身本领一腔热血想报效国家，却被排挤闲置、白发空生的愤懑" }
+    ]
+  },
+  {
+    "id": "U8",
+    "name": "伞8｜宁静 · 闲适 · 旷达",
+    "subtitle": "澄明审美与逆境和解",
+    "plutchikAxis": "中式古典冲淡审美与自我超越",
+    "subEmotions": [
+      { "word": "平静从容", "perspective": "character", "intensity": 1, "kidScene": "遇到风浪不慌不忙，呼吸平稳、手脚有条不紊" },
+      { "word": "心结解开后的释然", "perspective": "character", "intensity": 2, "kidScene": "困扰很久的疙瘩终于放下了，不再跟自己较劲" },
+      { "word": "看清现实后的苦涩接纳", "perspective": "character", "intensity": 2, "kidScene": "知道有些遗憾无法改变，不再哭闹而平静咽下苦味继续往前走" },
+      { "word": "闲适恬淡", "perspective": "author", "intensity": 2, "kidScene": "在田园小院里喝茶赏菊，不慕名利、清淡舒服的心境" },
+      { "word": "悠然自得", "perspective": "author", "intensity": 2, "kidScene": "不赶时间、不看别人脸色，自己跟大自然待着就格外惬意" },
+      { "word": "超然物外", "perspective": "author", "intensity": 3, "kidScene": "站在世俗输赢与功名利禄之外，像清风明月一样干净洒脱" },
+      { "word": "历经沧桑后的旷达洒脱", "perspective": "author", "intensity": 3, "kidScene": "像苏轼那样跌过人生大跟头之后，依然能笑着欣赏月光清风的通透胸怀" }
+    ]
+  }
+]
