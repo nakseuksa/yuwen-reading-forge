@@ -1,7 +1,7 @@
 {
   "id": "xuan-paper-classic",
-  "name": "江南宣纸书卷（中式护眼风）",
-  "description": "温润宣纸米白底色，松烟墨字配黛青与朱砂印章点缀，清爽极简",
+  "name": "江南·新中式（宣纸黛青朱砂）",
+  "description": "黛青顶栏、净白宣纸与青瓷绿主色，朱砂方印点睛，留白克制的新中式极简",
   "isBuiltIn": true,
   "fonts": {
     "reading": "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif",
@@ -9,21 +9,21 @@
     "heading": "'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif SC', serif"
   },
   "colors": {
-    "appBg": "#E8E4DA",
-    "topBarBg": "#27363B",
-    "topBarText": "#F4F1EA",
-    "leftPaperBg": "#FAF7F0",
-    "leftPaperText": "#222625",
-    "rightPanelBg": "#F1EDE4",
-    "cardBg": "#FCFBF7",
-    "cardBorder": "#D5CFC2",
-    "textPrimary": "#222625",
-    "textMuted": "#666B68",
-    "accentPrimary": "#2C5E53",
-    "accentGold": "#A63A2B",
-    "markFact": "#255C7D",
-    "markTurn": "#C45B28",
-    "markWord": "#8C2D56"
+    "appBg": "#ECE9E2",
+    "topBarBg": "#1E2D2F",
+    "topBarText": "#F3F0E8",
+    "leftPaperBg": "#FBF9F4",
+    "leftPaperText": "#22282A",
+    "rightPanelBg": "#F3F1EB",
+    "cardBg": "#FFFFFF",
+    "cardBorder": "#E2DDD2",
+    "textPrimary": "#22282A",
+    "textMuted": "#6C7371",
+    "accentPrimary": "#2F6B5E",
+    "accentGold": "#B5412F",
+    "markFact": "#2A6283",
+    "markTurn": "#C25E2A",
+    "markWord": "#8E3459"
   },
   "decorations": {
     "paperVignette": false,

@@ -483,7 +483,7 @@ export const App: React.FC = () => {
   /* ------------------------------ render ------------------------------ */
   if (loading) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F3E5C8', background: '#1B130E' }}>
+      <div className="app-state-screen">
         正在点亮冥想盆阅读精炼台……
       </div>
     );
@@ -491,7 +491,7 @@ export const App: React.FC = () => {
 
   if (loadError || !config) {
     return (
-      <div style={{ padding: 40, color: '#FCA5A5', background: '#1B130E', height: '100vh' }}>
+      <div className="app-state-screen error">
         <h2>本地数据服务连接异常</h2>
         <p>{loadError || '未能读取初始化配置，请确认后端服务已启动。'}</p>
       </div>
@@ -543,7 +543,7 @@ export const App: React.FC = () => {
         <ErrorBoundary
           resetKey={activePassage.id}
           fallback={(error, reset) => (
-            <div style={{ padding: 40, textAlign: 'center', color: '#F3E5C8' }}>
+            <div className="app-empty">
               <h3>本篇题包渲染出错：{error.message}</h3>
               <p>可能是题包数据格式不符合规范。您可以切换到其他篇目，或在题库书架中删除该篇。</p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
@@ -599,7 +599,7 @@ export const App: React.FC = () => {
           </main>
         </ErrorBoundary>
       ) : (
-        <div style={{ padding: 40, textAlign: 'center', color: '#F3E5C8' }}>
+        <div className="app-empty">
           题库暂无篇目，请点击左上角「题库书架」导入新篇目。
         </div>
       )}

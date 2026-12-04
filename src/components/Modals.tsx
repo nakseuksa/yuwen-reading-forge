@@ -729,7 +729,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '6px 10px',
-                  background: 'rgba(255,255,255,0.6)',
+                  background: 'var(--surface-soft)',
                   border: '1px solid var(--border-card)',
                   borderRadius: 6,
                   fontSize: 12.5,

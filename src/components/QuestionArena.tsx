@@ -191,7 +191,7 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
 
               {/* Formula Hint in L1/L2 */}
               {scaffoldLevel !== 'L3' && (
-                <div style={{ fontSize: 12, color: 'var(--accent-primary)', background: 'rgba(182,134,44,0.1)', padding: '5px 10px', borderRadius: 6, marginBottom: 10 }}>
+                <div style={{ fontSize: 12, color: 'var(--accent-primary)', background: 'color-mix(in srgb, var(--accent-gold) 12%, transparent)', padding: '5px 10px', borderRadius: 6, marginBottom: 10 }}>
                   🧭 <strong>满分调用链提示</strong>：{q.formulaHint}
                 </div>
               )}

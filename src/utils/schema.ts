@@ -56,21 +56,21 @@ export const DEFAULT_THEME_FONTS: ThemeConfig['fonts'] = {
 };
 
 export const DEFAULT_THEME_COLORS: ThemeConfig['colors'] = {
-  appBg: '#1B130E',
-  topBarBg: '#281912',
-  topBarText: '#F3E5C8',
-  leftPaperBg: '#F4EBD4',
-  leftPaperText: '#2A1F16',
-  rightPanelBg: '#EAE0C8',
-  cardBg: '#FAF4E6',
-  cardBorder: '#C9B184',
-  textPrimary: '#2A1F16',
-  textMuted: '#6B5744',
-  accentPrimary: '#7A1216',
-  accentGold: '#B6862C',
-  markFact: '#1B4F72',
-  markTurn: '#C05621',
-  markWord: '#6C1D5F',
+  appBg: '#14110F',
+  topBarBg: '#1A1613',
+  topBarText: '#F3EADB',
+  leftPaperBg: '#FAF6EE',
+  leftPaperText: '#2B2420',
+  rightPanelBg: '#F3EEE5',
+  cardBg: '#FFFDF8',
+  cardBorder: '#E6DCCB',
+  textPrimary: '#2B2420',
+  textMuted: '#7A6C5D',
+  accentPrimary: '#9A1F2B',
+  accentGold: '#C29A4B',
+  markFact: '#2A5C8A',
+  markTurn: '#C8641E',
+  markWord: '#7B2D6B',
 };
 
 /* ------------------------------ primitives ------------------------------ */

@@ -604,7 +604,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                         </div>
 
                         {hoveredEmotionScene && (
-                          <div style={{ fontSize: 12, color: 'var(--accent-primary)', marginTop: 7, padding: '5px 9px', background: 'rgba(182,134,44,0.1)', borderRadius: 6 }}>
+                          <div style={{ fontSize: 12, color: 'var(--accent-primary)', marginTop: 7, padding: '5px 9px', background: 'color-mix(in srgb, var(--accent-gold) 12%, transparent)', borderRadius: 6 }}>
                             💬 {hoveredEmotionScene}
                           </div>
                         )}
@@ -787,7 +787,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                     <div
                       key={probe.id}
                       style={{
-                        background: 'rgba(255,255,255,0.62)',
+                        background: 'var(--surface-soft)',
                         border: '1px solid var(--border-card)',
                         borderRadius: 8,
                         padding: 10,

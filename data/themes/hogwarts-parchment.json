@@ -1,7 +1,7 @@
 {
   "id": "hogwarts-parchment",
-  "name": "霍格沃茨羊皮纸（默认·格兰芬多）",
-  "description": "复古暖调羊皮纸护眼底色，深胡桃木顶栏配格兰芬多暗红与古铜金火漆印徽章",
+  "name": "霍格沃茨·暮色鎏金（默认·格兰芬多）",
+  "description": "暖炭黑玻璃质感顶栏配香槟金细线，象牙白书页护眼不发黄，格兰芬多酒红点睛、火漆印章徽记",
   "isBuiltIn": true,
   "fonts": {
     "reading": "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
@@ -9,21 +9,21 @@
     "heading": "Georgia, 'Noto Serif SC', 'Songti SC', serif"
   },
   "colors": {
-    "appBg": "#1B130E",
-    "topBarBg": "#281912",
-    "topBarText": "#F3E5C8",
-    "leftPaperBg": "#F4EBD4",
-    "leftPaperText": "#2A1F16",
-    "rightPanelBg": "#EAE0C8",
-    "cardBg": "#FAF4E6",
-    "cardBorder": "#C9B184",
-    "textPrimary": "#2A1F16",
-    "textMuted": "#6B5744",
-    "accentPrimary": "#7A1216",
-    "accentGold": "#B6862C",
-    "markFact": "#1B4F72",
-    "markTurn": "#C05621",
-    "markWord": "#6C1D5F"
+    "appBg": "#14110F",
+    "topBarBg": "#1A1613",
+    "topBarText": "#F3EADB",
+    "leftPaperBg": "#FAF6EE",
+    "leftPaperText": "#2B2420",
+    "rightPanelBg": "#F3EEE5",
+    "cardBg": "#FFFDF8",
+    "cardBorder": "#E6DCCB",
+    "textPrimary": "#2B2420",
+    "textMuted": "#7A6C5D",
+    "accentPrimary": "#9A1F2B",
+    "accentGold": "#C29A4B",
+    "markFact": "#2A5C8A",
+    "markTurn": "#C8641E",
+    "markWord": "#7B2D6B"
   },
   "decorations": {
     "paperVignette": true,
