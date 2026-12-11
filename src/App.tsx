@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpenText, Layers } from 'lucide-react';
 import type {
   AppConfig,
   ArchetypeItem,
@@ -53,6 +54,7 @@ export const App: React.FC = () => {
   const [activeModal, setActiveModal] = useState<
     'none' | 'library' | 'analytics' | 'theme' | 'settings'
   >('none');
+  const [mobilePane, setMobilePane] = useState<'reader' | 'workspace'>('reader');
 
   // Split resizer state
   const [leftWidthPct, setLeftWidthPct] = useState(46);
@@ -380,11 +382,13 @@ export const App: React.FC = () => {
       ),
     }));
     setPickingEvidenceWord(null);
+    setMobilePane('workspace');
   };
 
   const highlightTimerRef = useRef<number | null>(null);
   const triggerHighlightParas = useCallback((indices: number[]) => {
     setHighlightedParas([]);
+    setMobilePane('reader');
     if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = window.setTimeout(
       () => setHighlightedParas(indices.filter((i) => i > 0)),
@@ -526,14 +530,14 @@ export const App: React.FC = () => {
       {warnings.length > 0 && (
         <div className="app-banner" role="status">
           <div>
-            <strong>⚠️ 部分本地数据未能完整载入：</strong>
+            <strong>部分本地数据未能完整载入：</strong>
             <ul>
               {warnings.map((w, i) => (
                 <li key={i}>{w}</li>
               ))}
             </ul>
           </div>
-          <button className="secondary-btn" onClick={() => setWarnings([])}>
+          <button type="button" className="secondary-btn compact-btn" onClick={() => setWarnings([])}>
             知道了
           </button>
         </div>
@@ -547,18 +551,41 @@ export const App: React.FC = () => {
               <h3>本篇题包渲染出错：{error.message}</h3>
               <p>可能是题包数据格式不符合规范。您可以切换到其他篇目，或在题库书架中删除该篇。</p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-                <button className="primary-btn" onClick={() => setActiveModal('library')}>
+                <button type="button" className="primary-btn" onClick={() => setActiveModal('library')}>
                   打开题库书架
                 </button>
-                <button className="secondary-btn" onClick={reset}>
+                <button type="button" className="secondary-btn" onClick={reset}>
                   重试
                 </button>
               </div>
             </div>
           )}
         >
-          <main className="split-main">
-            <div style={{ width: `${leftWidthPct}%`, height: '100%', flexShrink: 0 }}>
+          <div className="mobile-pane-bar" role="tablist" aria-label="阅读与分析视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === 'reader'}
+              className={`mobile-pane-tab ${mobilePane === 'reader' ? 'active' : ''}`}
+              onClick={() => setMobilePane('reader')}
+            >
+              <BookOpenText size={16} aria-hidden="true" />
+              <span>原文精读</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === 'workspace'}
+              className={`mobile-pane-tab ${mobilePane === 'workspace' ? 'active' : ''}`}
+              onClick={() => setMobilePane('workspace')}
+            >
+              <Layers size={16} aria-hidden="true" />
+              <span>五步工作台</span>
+            </button>
+          </div>
+
+          <main className="split-main" data-mobile-pane={mobilePane}>
+            <div className="left-pane-shell" style={{ width: `${leftWidthPct}%` }}>
               <LeftReader
                 passage={activePassage}
                 marks={currentSession.marks}
@@ -590,9 +617,13 @@ export const App: React.FC = () => {
               viewMode={viewMode}
               scaffoldLevel={scaffoldLevel}
               pickingEvidenceForWord={pickingEvidenceWord}
-              onStartPickEvidence={(w) =>
-                setPickingEvidenceWord((cur) => (cur === w ? null : w))
-              }
+              onStartPickEvidence={(w) => {
+                setPickingEvidenceWord((cur) => {
+                  const next = cur === w ? null : w;
+                  if (next) setMobilePane('reader');
+                  return next;
+                });
+              }}
               onHighlightParas={triggerHighlightParas}
               onUpdateSession={updateCurrentSession}
             />
@@ -610,7 +641,7 @@ export const App: React.FC = () => {
           <div className="modal-backdrop" onClick={closeModal}>
             <div className="modal-panel" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
               <div className="modal-body">
-                <p style={{ color: '#B91C1C' }}>窗口渲染出错：{error.message}</p>
+                <p className="error-note">窗口渲染出错：{error.message}</p>
                 <button className="primary-btn" onClick={closeModal}>
                   关闭
                 </button>

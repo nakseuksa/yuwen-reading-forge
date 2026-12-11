@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Plus, Sparkles, Trash2, Check } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { X, Plus, Sparkles, Trash2, Check, AlertTriangle } from 'lucide-react';
 import type {
   ArchetypeItem,
   EmotionUmbrella,
@@ -22,6 +22,104 @@ function toColorInputValue(value: string): string {
   if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
   return '#000000';
 }
+
+/* ================= SHARED NATIVE <dialog> SHELL ================= */
+interface ModalDialogProps {
+  title: string;
+  compact?: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}
+
+const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, children }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+
+    const handleClose = () => onCloseRef.current();
+    dialog.addEventListener('close', handleClose);
+
+    // Fallback light-dismiss when native closedby="any" is unsupported (e.g. Safari)
+    const supportsClosedBy =
+      typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) {
+        if (typeof dialog.close === 'function') dialog.close();
+        else onCloseRef.current();
+      }
+      pressedOutside = false;
+    };
+
+    if (!supportsClosedBy) {
+      dialog.addEventListener('pointerdown', onPointerDown);
+      dialog.addEventListener('pointerup', onPointerUp);
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      if (!supportsClosedBy) {
+        dialog.removeEventListener('pointerdown', onPointerDown);
+        dialog.removeEventListener('pointerup', onPointerUp);
+      }
+      if (dialog.open && typeof dialog.close === 'function') {
+        dialog.close();
+      }
+    };
+  }, []);
+
+  const requestClose = () => {
+    const dialog = dialogRef.current;
+    if (dialog && dialog.open && typeof dialog.close === 'function') {
+      dialog.close();
+    } else {
+      onClose();
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`modal-dialog ${compact ? 'modal-compact' : ''}`}
+      aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+    >
+      <div className="modal-header">
+        <h1 id={titleId} className="modal-title">
+          {title}
+        </h1>
+        <button
+          type="button"
+          className="icon-top-btn"
+          onClick={requestClose}
+          aria-label="关闭窗口"
+          title="关闭窗口"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="modal-body">{children}</div>
+    </dialog>
+  );
+};
 
 /* ================= 1. LIBRARY & IMPORT MODAL ================= */
 interface LibraryModalProps {
@@ -178,7 +276,6 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
             type: 'appreciation',
             score: 4,
             stem,
-            // No fixed paragraph: the "定位左屏" button is hidden for manually created questions.
             targetParaIndices: [],
             formulaHint: '①手法/角度外壳 + ②事实还原(Step1) + ③选词深意(Step5) + ④细腻子情绪与母题(Step4+Step2)',
             rubricPoints: [
@@ -207,184 +304,194 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <strong>📚 阅读题库书架与纯文本导题台</strong>
-          <button className="icon-top-btn" onClick={onClose}>
-            <X size={15} />
-          </button>
-        </div>
+    <ModalDialog title="阅读题库书架与导题台" onClose={onClose}>
+      <div className="seg-group seg-group-light" role="tablist" aria-label="题库操作切换" style={{ justifySelf: 'start' }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'list'}
+          className={`seg-btn ${tab === 'list' ? 'active' : ''}`}
+          onClick={() => switchTab('list')}
+        >
+          <span className="tnum">已存篇目 ({passages.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'ai-import'}
+          className={`seg-btn ${tab === 'ai-import' ? 'active' : ''}`}
+          onClick={() => switchTab('ai-import')}
+        >
+          <Plus size={14} aria-hidden="true" />
+          <span>纯文本建题（AI / 离线）</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'json-import'}
+          className={`seg-btn ${tab === 'json-import' ? 'active' : ''}`}
+          onClick={() => switchTab('json-import')}
+        >
+          标准 JSON 题包
+        </button>
+      </div>
 
-        <div className="modal-body">
-          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-            <button
-              className={tab === 'list' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => switchTab('list')}
-            >
-              已存篇目 ({passages.length})
-            </button>
-            <button
-              className={tab === 'ai-import' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => switchTab('ai-import')}
-            >
-              <Plus size={14} /> 粘贴纯文本建题（支持 AI 拆解 / 离线直建）
-            </button>
-            <button
-              className={tab === 'json-import' ? 'primary-btn' : 'secondary-btn'}
-              onClick={() => switchTab('json-import')}
-            >
-              粘贴标准 JSON 题包
-            </button>
-          </div>
-
-          {tab === 'list' && (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
-              {passages.map((p) => {
-                const sess = sessions.find((s) => s.passageId === p.id);
-                const upgradedCount = sess
-                  ? Object.values(sess.questionAttempts).filter((a) => a.upgradeCompleted).length
-                  : 0;
-                return (
-                  <div
-                    key={p.id}
-                    className="basket-item"
-                    style={{
-                      padding: '12px 14px',
-                      border: p.id === activePassageId ? '2px solid var(--accent-primary)' : undefined,
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 15 }}>
-                        《{p.title}》{' '}
-                        <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>
-                          {p.author} · {p.gradeLevel} · {p.genreLabel}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                        共 {p.questions.length} 道精练题 · 已完成二次升格：{upgradedCount} 题
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        className="primary-btn"
-                        onClick={() => {
-                          onSelectPassage(p.id);
-                          onClose();
-                        }}
-                      >
-                        <Check size={14} />
-                        <span>{p.id === activePassageId ? '当前正在精练' : '进入精练'}</span>
-                      </button>
-                      {!p.isSeed && (
-                        <button
-                          className="secondary-btn"
-                          disabled={deletingId === p.id}
-                          onClick={() => handleDelete(p)}
-                          title="删除此篇目"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
+      {tab === 'list' && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {error && (
+            <div className="error-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+          <div className="catalog-list">
+            {passages.map((p) => {
+              const sess = sessions.find((s) => s.passageId === p.id);
+              const upgradedCount = sess
+                ? Object.values(sess.questionAttempts).filter((a) => a.upgradeCompleted).length
+                : 0;
+              const isCurrent = p.id === activePassageId;
+              return (
+                <div key={p.id} className={`catalog-row ${isCurrent ? 'is-active' : ''}`}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="catalog-title">《{p.title}》</div>
+                    <div className="catalog-meta">
+                      {p.author || '佚名'} · {p.gradeLevel} · {p.genreLabel} · 共 {p.questions.length} 题（已升格 {upgradedCount} 题）
                     </div>
                   </div>
-                );
-              })}
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                💡 零成本产题提示：直接把错题发给 Antigravity，让其按项目根目录 <code>PROMPT_SPEC.md</code> 将题包写入 <code>data/passages/</code>，重新打开本书架窗口即自动扫描加载（无需刷新页面）！
-              </div>
-            </div>
-          )}
 
-          {tab === 'ai-import' && (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1.5fr', gap: 8 }}>
-                <input
-                  className="field-input"
-                  placeholder="文章标题（必填）"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                <input
-                  className="field-input"
-                  placeholder="作者（选填）"
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                />
-                <select
-                  className="field-input"
-                  value={gradeLevel}
-                  onChange={(e) => setGradeLevel(e.target.value as PassagePack['gradeLevel'])}
-                >
-                  <option value="6年级">6年级</option>
-                  <option value="7年级">7年级</option>
-                  <option value="8年级">8年级</option>
-                  <option value="9年级">9年级</option>
-                </select>
-                <select
-                  className="field-input"
-                  value={genreLight}
-                  onChange={(e) => setGenreLight(e.target.value as GenreLight)}
-                >
-                  <option value="green-prose">🟢 现代文文学类</option>
-                  <option value="green-poetry">🟢 古诗词鉴赏</option>
-                  <option value="yellow-classical">🟡 文言文（先译后调）</option>
-                  <option value="red-nonliterary">🔴 说明/议论/非连（红灯）</option>
-                </select>
-              </div>
-
-              <textarea
-                className="field-textarea"
-                rows={7}
-                placeholder="在此粘贴阅读原文纯文本（每段换一行）……"
-                value={rawText}
-                onChange={(e) => setRawText(e.target.value)}
-              />
-
-              <textarea
-                className="field-textarea"
-                rows={3}
-                placeholder="在此粘贴随文主观题题干（每行一题；若使用 AI 拆解且留空，AI 将自动命制 2 道核心题）……"
-                value={rawQuestions}
-                onChange={(e) => setRawQuestions(e.target.value)}
-              />
-
-              {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
-
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button className="primary-btn" disabled={loading} onClick={handleAiImport}>
-                  <Sparkles size={14} />
-                  <span>{loading ? '正在生成五步导学题包…' : '调用在线 AI 自动生成完整五步题包'}</span>
-                </button>
-                <button className="secondary-btn" disabled={loading} onClick={handleQuickPlainCreate}>
-                  离线快速直建（无需 API Key，直接进入五步闯关）
-                </button>
-              </div>
-            </div>
-          )}
-
-          {tab === 'json-import' && (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <textarea
-                className="field-textarea"
-                rows={11}
-                placeholder="粘贴符合 PassagePack 协议的完整 JSON 内容……"
-                value={jsonInput}
-                onChange={(e) => setJsonInput(e.target.value)}
-              />
-              {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
-              <div>
-                <button className="primary-btn" disabled={loading} onClick={handleJsonImport}>
-                  保存题包入库并开始精练
-                </button>
-              </div>
-            </div>
-          )}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className={isCurrent ? 'secondary-btn' : 'primary-btn'}
+                      onClick={() => {
+                        onSelectPassage(p.id);
+                        onClose();
+                      }}
+                    >
+                      {isCurrent && <Check size={14} aria-hidden="true" />}
+                      <span>{isCurrent ? '当前正在精练' : '进入精练'}</span>
+                    </button>
+                    {!p.isSeed && (
+                      <button
+                        type="button"
+                        className="secondary-btn danger-text"
+                        disabled={deletingId === p.id}
+                        onClick={() => handleDelete(p)}
+                        title="删除此篇目"
+                        aria-label={`删除《${p.title}》`}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="muted-note" style={{ margin: 0 }}>
+            提示：可直接按项目根目录 <code>PROMPT_SPEC.md</code> 将题包写入 <code>data/passages/</code>，重新打开书架即自动扫描载入，无需刷新页面。
+          </p>
         </div>
-      </div>
-    </div>
+      )}
+
+      {tab === 'ai-import' && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div className="import-meta-grid">
+            <input
+              className="field-input"
+              placeholder="文章标题（必填）"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <input
+              className="field-input"
+              placeholder="作者（选填）"
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+            />
+            <select
+              className="field-input"
+              value={gradeLevel}
+              onChange={(e) => setGradeLevel(e.target.value as PassagePack['gradeLevel'])}
+              aria-label="适用年级"
+            >
+              <option value="6年级">6年级</option>
+              <option value="7年级">7年级</option>
+              <option value="8年级">8年级</option>
+              <option value="9年级">9年级</option>
+            </select>
+            <select
+              className="field-input"
+              value={genreLight}
+              onChange={(e) => setGenreLight(e.target.value as GenreLight)}
+              aria-label="文体红绿灯"
+            >
+              <option value="green-prose">绿灯 · 现代文文学类</option>
+              <option value="green-poetry">绿灯 · 古诗词鉴赏</option>
+              <option value="yellow-classical">黄灯 · 文言文（先译后调）</option>
+              <option value="red-nonliterary">红灯 · 说明/议论/非连</option>
+            </select>
+          </div>
+
+          <textarea
+            className="field-textarea"
+            rows={7}
+            placeholder="在此粘贴阅读原文纯文本（每段换一行）……"
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+          />
+
+          <textarea
+            className="field-textarea"
+            rows={3}
+            placeholder="在此粘贴随文主观题题干（每行一题；若使用 AI 拆解且留空，将自动命制 2 道核心题）……"
+            value={rawQuestions}
+            onChange={(e) => setRawQuestions(e.target.value)}
+          />
+
+          {error && (
+            <div className="error-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="primary-btn" disabled={loading} onClick={handleAiImport}>
+              <Sparkles size={14} aria-hidden="true" />
+              <span>{loading ? '正在生成五步导学题包…' : '调用在线 AI 生成完整五步题包'}</span>
+            </button>
+            <button type="button" className="secondary-btn" disabled={loading} onClick={handleQuickPlainCreate}>
+              离线快速直建（无需 API Key）
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'json-import' && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <textarea
+            className="field-textarea"
+            rows={11}
+            placeholder="粘贴符合 PassagePack 协议的完整 JSON 内容……"
+            value={jsonInput}
+            onChange={(e) => setJsonInput(e.target.value)}
+          />
+          {error && (
+            <div className="error-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+          <div>
+            <button type="button" className="primary-btn" disabled={loading} onClick={handleJsonImport}>
+              保存题包入库并开始精练
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalDialog>
   );
 };
 
@@ -399,11 +506,11 @@ interface AnalyticsModalProps {
 }
 
 const STEP_TAG_NAMES: Record<StepTag, string> = {
-  shell: '① 手法/结构保底外壳',
-  step1: '② 第1步：客观事实还原',
-  step2: '③ 第2步：人生境遇母题',
-  step4: '④ 第4步：高颗粒度子情绪',
-  step5: '⑤ 第5步：选词深意抠析',
+  shell: '手法/结构保底外壳',
+  step1: '第1步 · 客观事实还原',
+  step2: '第2步 · 人生境遇母题',
+  step4: '第4步 · 高颗粒度子情绪',
+  step5: '第5步 · 选词深意抠析',
 };
 
 export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
@@ -413,7 +520,6 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   onJumpToPassage,
   onClose,
 }) => {
-  // Compute hit rates per StepTag across all submitted questions
   const tagTotals: Record<StepTag, { total: number; hit: number }> = {
     shell: { total: 0, hit: 0 },
     step1: { total: 0, hit: 0 },
@@ -426,6 +532,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   const practicedArchetypes = new Set<string>();
   const collectedWords = new Set<string>();
   const reviewItems: { passage: PassagePack; questionStem: string }[] = [];
+  let completedUpgradeTotal = 0;
 
   for (const sess of sessions) {
     const p = passages.find((x) => x.id === sess.passageId);
@@ -439,6 +546,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
     for (const q of p.questions) {
       const att = ownGet(sess.questionAttempts, q.id);
       if (!att) continue;
+      if (att.upgradeCompleted) completedUpgradeTotal += 1;
       if (att.needsReviewFlag) {
         reviewItems.push({ passage: p, questionStem: q.stem });
       }
@@ -456,119 +564,126 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <strong>📊 6–9 年级阅读成长档案库（五步短板诊断 · 母题图鉴 · 回炉本）</strong>
-          <button className="icon-top-btn" onClick={onClose}>
-            <X size={15} />
-          </button>
+    <ModalDialog title="6–9 年级阅读成长档案库" onClose={onClose}>
+      {/* Compact Overview Metrics */}
+      <div className="analytics-summary-grid">
+        <div className="analytics-kpi">
+          <div className="analytics-kpi-val">{completedUpgradeTotal}</div>
+          <div className="analytics-kpi-label">完成二次升格题数</div>
         </div>
-
-        <div className="modal-body" style={{ display: 'grid', gap: 20 }}>
-          {/* Section 1: 5-Step Hit Rate Funnel */}
-          <div>
-            <h4 style={{ margin: '0 0 10px', color: 'var(--accent-primary)' }}>
-              1. 初答五步采分命中率诊断（定位最近常漏哪一环）
-            </h4>
-            <div style={{ display: 'grid', gap: 9 }}>
-              {(Object.keys(STEP_TAG_NAMES) as StepTag[]).map((tag) => {
-                const stat = tagTotals[tag];
-                const pct = stat.total > 0 ? Math.round((stat.hit / stat.total) * 100) : 0;
-                return (
-                  <div key={tag} style={{ fontSize: 13 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <strong>{STEP_TAG_NAMES[tag]}</strong>
-                      <span>
-                        {stat.total > 0 ? `${stat.hit}/${stat.total} 次命中 (${pct}%)` : '暂无已交初答数据'}
-                      </span>
-                    </div>
-                    <div className="stat-bar-track">
-                      <div className="stat-bar-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        <div className="analytics-kpi">
+          <div className="analytics-kpi-val">
+            {practicedArchetypes.size} / {archetypes.length}
           </div>
-
-          {/* Section 2: 9+6 Archetype Coverage Map */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--accent-primary)' }}>
-              2. 「9+6」人生境遇母题点亮地图（已点亮 {practicedArchetypes.size} / {archetypes.length}）
-            </h4>
-            <div className="capsule-wrap">
-              {archetypes.map((a) => {
-                const lit = practicedArchetypes.has(a.id);
-                return (
-                  <span
-                    key={a.id}
-                    className="mark-chip"
-                    style={{
-                      background: lit ? 'var(--accent-gold)' : 'rgba(0,0,0,0.05)',
-                      color: lit ? '#fff' : 'var(--text-muted)',
-                      fontWeight: lit ? 700 : 400,
-                    }}
-                  >
-                    {lit ? '✨ ' : '○ '}
-                    {a.id} {a.title}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Section 3: Collected High-Granularity Emotion Words */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--accent-primary)' }}>
-              3. 已解锁实战高颗粒度情绪词库（共 {collectedWords.size} 词）
-            </h4>
-            {collectedWords.size === 0 ? (
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                在第 4 步点选入篮的高颗粒度子情绪词会自动收录在此。
-              </div>
-            ) : (
-              <div className="capsule-wrap">
-                {Array.from(collectedWords).map((w) => (
-                  <span key={w} className="mark-chip word">
-                    {w}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Section 4: Error Review Book */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--accent-primary)' }}>
-              4. 升格错题回炉本（共 {reviewItems.length} 题）
-            </h4>
-            {reviewItems.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                做题时点击题目右上角「加入回炉错题本」，周末即可在此集中遮答案重测。
-              </div>
-            ) : (
-              reviewItems.map((item, i) => (
-                <div key={i} className="basket-item">
-                  <div>
-                    <strong>《{item.passage.title}》</strong>：{item.questionStem}
-                  </div>
-                  <button
-                    className="secondary-btn"
-                    onClick={() => {
-                      onJumpToPassage(item.passage.id);
-                      onClose();
-                    }}
-                  >
-                    跳转重练
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
+          <div className="analytics-kpi-label">人生母题点亮进度</div>
+        </div>
+        <div className="analytics-kpi">
+          <div className="analytics-kpi-val">{collectedWords.size}</div>
+          <div className="analytics-kpi-label">收录高颗粒度情绪词</div>
+        </div>
+        <div className="analytics-kpi">
+          <div className="analytics-kpi-val">{reviewItems.length}</div>
+          <div className="analytics-kpi-label">待回炉错题</div>
         </div>
       </div>
-    </div>
+
+      {/* Section 1: 5-Step Hit Rate Funnel */}
+      <section>
+        <h2 className="modal-section-heading">初答五步采分命中率诊断</h2>
+        <div style={{ display: 'grid', gap: 11 }}>
+          {(Object.keys(STEP_TAG_NAMES) as StepTag[]).map((tag) => {
+            const stat = tagTotals[tag];
+            const pct = stat.total > 0 ? Math.round((stat.hit / stat.total) * 100) : 0;
+            return (
+              <div key={tag} style={{ fontSize: 'var(--text-sm)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong>{STEP_TAG_NAMES[tag]}</strong>
+                  <span className="muted-note tnum">
+                    {stat.total > 0 ? `${stat.hit}/${stat.total} 次命中 (${pct}%)` : '暂无已交初答数据'}
+                  </span>
+                </div>
+                <div className="stat-bar-track">
+                  <div className="stat-bar-fill" style={{ inlineSize: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Section 2: 9+6 Archetype Coverage Map */}
+      <section className="step-sub-section" style={{ marginTop: 0 }}>
+        <h2 className="modal-section-heading tnum">
+          「9+6」人生境遇母题点亮地图（已点亮 {practicedArchetypes.size} / {archetypes.length}）
+        </h2>
+        <div className="capsule-wrap">
+          {archetypes.map((a) => {
+            const lit = practicedArchetypes.has(a.id);
+            return (
+              <span
+                key={a.id}
+                className={`archetype-map-item ${lit ? 'is-lit' : ''}`}
+              >
+                {lit ? '✨ ' : '○ '}
+                {a.id} {a.title}
+              </span>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Section 3: Collected High-Granularity Emotion Words */}
+      <section className="step-sub-section" style={{ marginTop: 0 }}>
+        <h2 className="modal-section-heading tnum">
+          实战高颗粒度情绪词库（共 {collectedWords.size} 词）
+        </h2>
+        {collectedWords.size === 0 ? (
+          <p className="muted-note" style={{ margin: 0 }}>
+            在第 4 步点选入篮的高颗粒度子情绪词会自动收录在此。
+          </p>
+        ) : (
+          <div className="capsule-wrap">
+            {Array.from(collectedWords).map((w) => (
+              <span key={w} className="mark-chip word">
+                {w}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Section 4: Error Review Book */}
+      <section className="step-sub-section" style={{ marginTop: 0 }}>
+        <h2 className="modal-section-heading tnum">
+          升格错题回炉本（共 {reviewItems.length} 题）
+        </h2>
+        {reviewItems.length === 0 ? (
+          <p className="muted-note" style={{ margin: 0 }}>
+            做题时点击题目右上角「加入回炉错题本」，周末即可在此集中遮答案重测。
+          </p>
+        ) : (
+          <div className="basket-list">
+            {reviewItems.map((item, i) => (
+              <div key={i} className="basket-item">
+                <div>
+                  <strong>《{item.passage.title}》</strong>：{item.questionStem}
+                </div>
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  onClick={() => {
+                    onJumpToPassage(item.passage.id);
+                    onClose();
+                  }}
+                >
+                  跳转重练
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </ModalDialog>
   );
 };
 
@@ -610,7 +725,6 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
 
   const builtInIds = new Set(themes.filter((t) => t.isBuiltIn).map((t) => t.id));
   const draftId = draft.id.trim();
-  // The delete button targets the theme being edited (draft), and only if it is an existing custom theme.
   const deletableTarget = themes.find((t) => t.id === draftId && !t.isBuiltIn) ?? null;
 
   const handleSave = async () => {
@@ -662,172 +776,226 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     { key: 'cardBorder', label: '卡片描边色' },
     { key: 'textPrimary', label: '主文字色' },
     { key: 'textMuted', label: '次要文字色' },
-    { key: 'accentPrimary', label: '主徽章/强调色' },
-    { key: 'accentGold', label: '描边/鎏金辅助色' },
-    { key: 'markFact', label: '划词笔：事实线' },
-    { key: 'markTurn', label: '划词笔：转折标' },
-    { key: 'markWord', label: '划词笔：抠词高亮' },
+    { key: 'accentPrimary', label: '主徽章强调色' },
+    { key: 'accentGold', label: '描边鎏金辅色' },
+    { key: 'markFact', label: '划词笔 · 事实线' },
+    { key: 'markTurn', label: '划词笔 · 转折标' },
+    { key: 'markWord', label: '划词笔 · 抠词高亮' },
   ];
 
+  const badgeBg =
+    draft.decorations.stepBadgeStyle === 'ink-stamp'
+      ? draft.colors.accentGold
+      : draft.colors.accentPrimary;
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <strong>🎨 自定义主题工坊（支持无限扩展 `data/themes/*.json`）</strong>
-          <button className="icon-top-btn" onClick={onClose}>
-            <X size={15} />
-          </button>
+    <ModalDialog title="自定义主题工坊" onClose={onClose}>
+      {/* Live Mini Preview */}
+      <div className="theme-live-preview" aria-label="主题实时预览">
+        <div
+          className="theme-preview-bar"
+          style={{
+            backgroundColor: draft.colors.topBarBg,
+            color: draft.colors.topBarText,
+            borderBottom: `1px solid ${draft.colors.accentGold}`,
+          }}
+        >
+          <span>冥想盆书院 · {draft.name || '未命名主题'}</span>
+          <span style={{ color: draft.colors.accentGold }}>实时效果预览</span>
         </div>
-
-        <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>以现有主题为模板克隆：</span>
-            {themes.map((t) => (
-              <button
-                key={t.id}
-                className="secondary-btn"
-                style={{ fontSize: 12, padding: '4px 9px' }}
-                onClick={() =>
-                  setDraft({
-                    ...t,
-                    id: t.isBuiltIn ? newCustomThemeId() : t.id,
-                    name: t.isBuiltIn ? `${t.name.split('（')[0]} · DIY` : t.name,
-                    isBuiltIn: false,
-                  })
-                }
-              >
-                {t.name}
-              </button>
-            ))}
+        <div className="theme-preview-split">
+          <div
+            className="theme-preview-paper"
+            style={{
+              backgroundColor: draft.colors.leftPaperBg,
+              color: draft.colors.leftPaperText,
+            }}
+          >
+            他用两手
+            <span style={{ color: draft.colors.markWord, fontWeight: 700 }}>★攀</span>
+            着上面，
+            <span style={{ textDecoration: `underline solid ${draft.colors.markFact}` }}>
+              两脚再向上缩
+            </span>
+            ；<span style={{ color: draft.colors.markTurn, fontWeight: 600 }}>△可是</span>
+            爬上月台就不容易了。
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>自定义主题名称</label>
-              <input
-                className="field-input"
-                value={draft.name}
-                onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
-              />
-            </div>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>主题文件 ID（英文/数字）</label>
-              <input
-                className="field-input"
-                value={draft.id}
-                onChange={(e) => setDraft((p) => ({ ...p, id: e.target.value }))}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 10 }}>
-            {colorFields.map((f) => (
-              <label
-                key={f.key}
+          <div className="theme-preview-work" style={{ backgroundColor: draft.colors.rightPanelBg }}>
+            <div
+              className="theme-preview-card"
+              style={{
+                backgroundColor: draft.colors.cardBg,
+                borderColor: draft.colors.cardBorder,
+                color: draft.colors.textPrimary,
+              }}
+            >
+              <span
                 style={{
-                  display: 'flex',
+                  width: 26,
+                  height: 26,
+                  borderRadius: draft.decorations.stepBadgeStyle === 'ink-stamp' ? 6 : '50%',
+                  backgroundColor: badgeBg,
+                  color: '#fff',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '6px 10px',
-                  background: 'var(--surface-soft)',
-                  border: '1px solid var(--border-card)',
-                  borderRadius: 6,
-                  fontSize: 12.5,
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  flexShrink: 0,
                 }}
               >
-                <span>{f.label}</span>
-                <input
-                  type="color"
-                  value={toColorInputValue(draft.colors[f.key])}
-                  onChange={(e) => updateColor(f.key, e.target.value)}
-                  style={{ border: 'none', width: 28, height: 24, cursor: 'pointer', background: 'none' }}
-                />
-              </label>
-            ))}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>步骤徽章样式</label>
-              <select
-                className="field-input"
-                value={draft.decorations.stepBadgeStyle}
-                onChange={(e) =>
-                  setDraft((p) => ({
-                    ...p,
-                    decorations: {
-                      ...p.decorations,
-                      stepBadgeStyle: e.target.value as ThemeConfig['decorations']['stepBadgeStyle'],
-                    },
-                  }))
-                }
-              >
-                <option value="wax-seal">火漆印章（魔法学院风）</option>
-                <option value="ink-stamp">朱砂方印（中式书卷风）</option>
-                <option value="modern-pill">极简圆章（现代清爽风）</option>
-              </select>
+                1
+              </span>
+              <div>
+                <div style={{ fontWeight: 700 }}>第 1 步 · 事实取证还原</div>
+                <div style={{ color: draft.colors.textMuted }}>只汇报摄像头拍到的客观事件</div>
+              </div>
             </div>
-
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>卡片边框装饰</label>
-              <select
-                className="field-input"
-                value={draft.decorations.cornerStyle}
-                onChange={(e) =>
-                  setDraft((p) => ({
-                    ...p,
-                    decorations: {
-                      ...p.decorations,
-                      cornerStyle: e.target.value as ThemeConfig['decorations']['cornerStyle'],
-                    },
-                  }))
-                }
-              >
-                <option value="ornate-gold">复古双线鎏金框</option>
-                <option value="classic-line">素雅单线书房框</option>
-                <option value="minimal-round">现代圆角无框感</option>
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 8 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={draft.decorations.paperVignette}
-                  onChange={(e) =>
-                    setDraft((p) => ({
-                      ...p,
-                      decorations: { ...p.decorations, paperVignette: e.target.checked },
-                    }))
-                  }
-                />
-                <span>开启左屏复古羊皮纸柔和暗角</span>
-              </label>
-            </div>
-          </div>
-
-          {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
-            <div>
-              {deletableTarget && (
-                <button
-                  className="secondary-btn"
-                  style={{ color: '#B91C1C' }}
-                  disabled={saving}
-                  onClick={handleDelete}
-                >
-                  <Trash2 size={13} /> 删除自定义主题「{deletableTarget.name}」
-                </button>
-              )}
-            </div>
-            <button className="primary-btn" disabled={saving} onClick={handleSave}>
-              保存并立即启用此主题
-            </button>
           </div>
         </div>
       </div>
-    </div>
+
+      {/* Clone Existing Template */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="field-label" style={{ marginBottom: 0 }}>
+          基于现有主题克隆：
+        </span>
+        {themes.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="secondary-btn compact-btn"
+            onClick={() =>
+              setDraft({
+                ...t,
+                id: t.isBuiltIn ? newCustomThemeId() : t.id,
+                name: t.isBuiltIn ? `${t.name.split('（')[0]} · DIY` : t.name,
+                isBuiltIn: false,
+              })
+            }
+          >
+            {t.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="two-col-fields">
+        <div>
+          <label className="field-label">自定义主题名称</label>
+          <input
+            className="field-input"
+            value={draft.name}
+            onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
+          />
+        </div>
+        <div>
+          <label className="field-label">主题文件 ID（英文/数字）</label>
+          <input
+            className="field-input"
+            value={draft.id}
+            onChange={(e) => setDraft((p) => ({ ...p, id: e.target.value }))}
+          />
+        </div>
+      </div>
+
+      <div className="color-swatch-grid">
+        {colorFields.map((f) => (
+          <label key={f.key} className="color-swatch-item">
+            <span>{f.label}</span>
+            <input
+              type="color"
+              value={toColorInputValue(draft.colors[f.key])}
+              onChange={(e) => updateColor(f.key, e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="three-col-fields">
+        <div>
+          <label className="field-label">步骤徽章样式</label>
+          <select
+            className="field-input"
+            value={draft.decorations.stepBadgeStyle}
+            onChange={(e) =>
+              setDraft((p) => ({
+                ...p,
+                decorations: {
+                  ...p.decorations,
+                  stepBadgeStyle: e.target.value as ThemeConfig['decorations']['stepBadgeStyle'],
+                },
+              }))
+            }
+          >
+            <option value="wax-seal">火漆印章（魔法学院风）</option>
+            <option value="ink-stamp">朱砂方印（中式书卷风）</option>
+            <option value="modern-pill">极简圆章（现代清爽风）</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="field-label">卡片边框装饰</label>
+          <select
+            className="field-input"
+            value={draft.decorations.cornerStyle}
+            onChange={(e) =>
+              setDraft((p) => ({
+                ...p,
+                decorations: {
+                  ...p.decorations,
+                  cornerStyle: e.target.value as ThemeConfig['decorations']['cornerStyle'],
+                },
+              }))
+            }
+          >
+            <option value="ornate-gold">复古双线鎏金框</option>
+            <option value="classic-line">素雅单线书房框</option>
+            <option value="minimal-round">现代圆角无框感</option>
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 8 }}>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={draft.decorations.paperVignette}
+              onChange={(e) =>
+                setDraft((p) => ({
+                  ...p,
+                  decorations: { ...p.decorations, paperVignette: e.target.checked },
+                }))
+              }
+            />
+            <span>开启书页柔光层次</span>
+          </label>
+        </div>
+      </div>
+
+      {error && (
+        <div className="error-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="step-footer-row" style={{ marginTop: 4 }}>
+        <div>
+          {deletableTarget && (
+            <button
+              type="button"
+              className="secondary-btn danger-text"
+              disabled={saving}
+              onClick={handleDelete}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>删除自定义主题「{deletableTarget.name}」</span>
+            </button>
+          )}
+        </div>
+        <button type="button" className="primary-btn" disabled={saving} onClick={handleSave}>
+          保存并立即启用此主题
+        </button>
+      </div>
+    </ModalDialog>
   );
 };
 
@@ -842,7 +1010,6 @@ type AppConfigView = { ai: { baseUrl?: string; model?: string; hasApiKey?: boole
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConfig, onClose }) => {
   const [baseUrl, setBaseUrl] = useState(config.ai.baseUrl ?? '');
-  // The real key never reaches the browser: empty input means "keep the saved key".
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
   const [model, setModel] = useState(config.ai.model ?? '');
@@ -878,116 +1045,122 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConf
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <strong>⚙️ 在线大模型接口设置（可选双通道之一）</strong>
-          <button className="icon-top-btn" onClick={onClose}>
-            <X size={15} />
+    <ModalDialog title="在线大模型接口设置" compact onClose={onClose}>
+      <div className="guide-box" style={{ margin: 0 }}>
+        <strong>双通道说明</strong>：不配置此项也可完整使用全部五步精练、采分检核与本地存档。配置后可在网页内一键拆解生文章并对初答做智能判点追问。
+      </div>
+
+      <div>
+        <div className="field-label">常用兼容端快捷预设</div>
+        <div className="capsule-wrap">
+          <button
+            type="button"
+            className="secondary-btn compact-btn"
+            onClick={() => {
+              setBaseUrl('https://openrouter.ai/api/v1');
+              setModel('deepseek/deepseek-chat');
+            }}
+          >
+            OpenRouter 预设
+          </button>
+          <button
+            type="button"
+            className="secondary-btn compact-btn"
+            onClick={() => {
+              setBaseUrl('https://api.deepseek.com/v1');
+              setModel('deepseek-chat');
+            }}
+          >
+            DeepSeek 官方预设
+          </button>
+          <button
+            type="button"
+            className="secondary-btn compact-btn"
+            onClick={() => {
+              setBaseUrl('https://generativelanguage.googleapis.com/v1beta/openai');
+              setModel('gemini-2.5-flash');
+            }}
+          >
+            Gemini 兼容端预设
           </button>
         </div>
-
-        <div className="modal-body" style={{ display: 'grid', gap: 12 }}>
-          <div className="guide-box" style={{ margin: 0 }}>
-            <strong>💡 双通道说明</strong>：不配置此项也可 100% 正常使用全部五步精练、采分检核与本地存档（新题可直接在 Antigravity 中零成本生成落盘至 <code>data/passages/</code>）。配置后即可在网页内一键拆解生文章、一键对孩子初答做智能判点追问。
-          </div>
-
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="secondary-btn"
-              style={{ fontSize: 11.5 }}
-              onClick={() => {
-                setBaseUrl('https://openrouter.ai/api/v1');
-                setModel('deepseek/deepseek-chat');
-              }}
-            >
-              填入 OpenRouter 预设
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              style={{ fontSize: 11.5 }}
-              onClick={() => {
-                setBaseUrl('https://api.deepseek.com/v1');
-                setModel('deepseek-chat');
-              }}
-            >
-              填入 DeepSeek 官方预设
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              style={{ fontSize: 11.5 }}
-              onClick={() => {
-                setBaseUrl('https://generativelanguage.googleapis.com/v1beta/openai');
-                setModel('gemini-2.5-flash');
-              }}
-            >
-              填入 Gemini 兼容端预设
-            </button>
-          </div>
-
-          <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>OpenAI 兼容 Base URL</label>
-            <input
-              className="field-input"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
-              API Key（仅保存在本地 data/config.json，不会回传到浏览器）
-              {hasSavedKey && !clearKey && !originChanged && (
-                <span style={{ color: '#2E6F40', marginLeft: 6 }}>✅ 已配置</span>
-              )}
-            </label>
-            <input
-              className="field-input"
-              type="password"
-              autoComplete="off"
-              placeholder={hasSavedKey && !originChanged ? '已保存（留空则保持不变，输入新值可替换）' : 'sk-...'}
-              value={apiKey}
-              disabled={clearKey}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            {willClearKeyOnOriginChange && (
-              <div style={{ color: '#9A3412', fontSize: 12, marginTop: 5 }}>
-                ⚠️ 检测到接口地址已切换服务商，保存后将自动清空原 API Key，请重新填写新服务商密钥。
-              </div>
-            )}
-            {hasSavedKey && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={clearKey}
-                  onChange={(e) => setClearKey(e.target.checked)}
-                />
-                <span>清除已保存的 API Key</span>
-              </label>
-            )}
-          </div>
-
-          <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Model 模型名称</label>
-            <input
-              className="field-input"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-          </div>
-
-          {error && <div style={{ color: '#B91C1C', fontSize: 12.5 }}>⚠️ {error}</div>}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
-            <button className="primary-btn" disabled={saving || savedTip} onClick={handleSave}>
-              {savedTip ? '✅ 已保存！' : saving ? '保存中…' : '保存配置'}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+
+      <div>
+        <label className="field-label">OpenAI 兼容 Base URL</label>
+        <input
+          className="field-input"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+        />
+      </div>
+
+      <div>
+        <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span>API Key（仅保存在本地 data/config.json）</span>
+          {hasSavedKey && !clearKey && !originChanged && (
+            <span style={{ color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Check size={14} aria-hidden="true" />
+              已配置
+            </span>
+          )}
+        </label>
+        <input
+          className="field-input"
+          type="password"
+          autoComplete="off"
+          placeholder={hasSavedKey && !originChanged ? '已保存（留空保持不变，输入新值可替换）' : 'sk-...'}
+          value={apiKey}
+          disabled={clearKey}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
+        {willClearKeyOnOriginChange && (
+          <div className="cliche-alert" style={{ marginTop: 8 }}>
+            检测到接口地址已切换服务商，保存后将自动清空原 API Key，请重新填写新服务商密钥。
+          </div>
+        )}
+        {hasSavedKey && (
+          <label className="check-row" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={clearKey}
+              onChange={(e) => setClearKey(e.target.checked)}
+            />
+            <span>清除已保存的 API Key</span>
+          </label>
+        )}
+      </div>
+
+      <div>
+        <label className="field-label">Model 模型名称</label>
+        <input
+          className="field-input"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        />
+      </div>
+
+      {error && (
+        <div className="error-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="step-footer-end" style={{ marginTop: 4 }}>
+        <button type="button" className="primary-btn" disabled={saving || savedTip} onClick={handleSave}>
+          {savedTip ? (
+            <>
+              <Check size={14} aria-hidden="true" />
+              <span>已保存</span>
+            </>
+          ) : saving ? (
+            '保存中…'
+          ) : (
+            '保存配置'
+          )}
+        </button>
+      </div>
+    </ModalDialog>
   );
 };

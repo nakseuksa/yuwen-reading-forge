@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Highlighter, Crosshair } from 'lucide-react';
 import type {
   ParagraphAnnotation,
   PassagePack,
@@ -212,7 +213,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
     if (highlightedParaIndices.length > 0) {
       const firstIdx = highlightedParaIndices[0];
       const el = paraRefs.current[firstIdx];
-      if (el) {
+      if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
@@ -263,12 +264,14 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
       setSelection(null);
       return;
     }
+    const rawX = picked.rect.left + picked.rect.width / 2;
+    const clampedX = Math.max(180, Math.min(window.innerWidth - 180, rawX));
     setSelection({
       paraIndex,
       text: picked.text,
       startOffset: picked.startOffset,
-      x: picked.rect.left + picked.rect.width / 2,
-      y: Math.max(70, picked.rect.top),
+      x: clampedX,
+      y: Math.max(72, picked.rect.top),
     });
   };
 
@@ -282,28 +285,31 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   const isPoetry = passage.genreLight === 'green-poetry';
 
   return (
-    <div
+    <article
       ref={containerRef}
       className={`left-pane ${isPoetry ? 'poetry-mode' : ''}`}
+      aria-label="原文精读区"
       onMouseDown={(e) => {
         if (!(e.target as HTMLElement).closest('.selection-floating-bar')) {
           setSelection(null);
         }
       }}
     >
-      {/* Floating 3-button highlighter when text is selected */}
+      {/* Floating 3-button ink toolbar when text is selected */}
       {selection && (
         <div
           className="selection-floating-bar"
+          role="toolbar"
+          aria-label="划词批注工具栏"
           style={{ left: selection.x, top: selection.y }}
         >
-          <button className="sel-action-btn fact" onClick={() => triggerMark('fact')}>
-            ── 标事实动作
+          <button type="button" className="sel-action-btn fact" onClick={() => triggerMark('fact')}>
+            标事实动作
           </button>
-          <button className="sel-action-btn turn" onClick={() => triggerMark('turn')}>
+          <button type="button" className="sel-action-btn turn" onClick={() => triggerMark('turn')}>
             △ 标转折拐点
           </button>
-          <button className="sel-action-btn word" onClick={() => triggerMark('word')}>
+          <button type="button" className="sel-action-btn word" onClick={() => triggerMark('word')}>
             ★ 送第5步抠词
           </button>
         </div>
@@ -311,13 +317,16 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
 
       {/* Evidence Binding Banner */}
       {pickingEvidenceForWord && (
-        <div className="evidence-pick-banner">
-          <span>
-            🎯 正在为情绪词 <strong>「{pickingEvidenceForWord}」</strong> 寻找铁证：请直接点击下方包含依据的段落（也可先划选一句再点段落）！
+        <div className="evidence-pick-banner" role="status">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Crosshair size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <span>
+              正在为情绪词 <strong>「{pickingEvidenceForWord}」</strong> 绑定原文铁证：直接点击下方段落（也可先划选一句再点段落）
+            </span>
           </span>
           <button
-            className="secondary-btn"
-            style={{ padding: '3px 9px', fontSize: 12 }}
+            type="button"
+            className="evidence-cancel-btn"
             onClick={onCancelPickEvidence}
           >
             取消绑定
@@ -325,23 +334,34 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
         </div>
       )}
 
-      {/* Top Reading Guide Legend */}
-      <div className="reader-toolbar-hint">
-        <span>💡 <strong>考场3分钟批注习惯</strong>：鼠标划选词句即可标记</span>
-        <div className="legend-pills">
-          <span className="legend-dot" style={{ color: 'var(--mark-fact)' }}>── 事实动作(Step1)</span>
-          <span className="legend-dot" style={{ color: 'var(--mark-turn)' }}>△ 转折拐点(防漏)</span>
-          <span className="legend-dot" style={{ color: 'var(--mark-word)' }}>★ 送第5步抠词</span>
+      {/* Minimal Editorial Annotation Key */}
+      <div className="reader-legend-bar">
+        <span className="reader-legend-lead">
+          <Highlighter size={14} aria-hidden="true" />
+          <span>划选正文词句即可批注</span>
+        </span>
+        <div className="reader-legend-keys">
+          <span className="legend-swatch legend-swatch-fact">
+            <span className="swatch-glyph">画线</span> 事实动作
+          </span>
+          <span className="legend-swatch legend-swatch-turn">
+            <span className="swatch-glyph">△</span> 转折拐点
+          </span>
+          <span className="legend-swatch legend-swatch-word">
+            <span className="swatch-glyph">★</span> 送第5步抠词
+          </span>
         </div>
       </div>
 
       {/* Yellow Light Classical Glossary Pre-Check */}
       {passage.genreLight === 'yellow-classical' && passage.parentGuide.classicalGlossary && (
-        <div className="guide-box" style={{ marginBottom: 18 }}>
-          <div className="guide-box-title">🟡 文言文黄灯门禁：先过重点实虚词直译关，再谈情感赏析</div>
-          <div className="capsule-wrap">
+        <div className="classical-glossary-strip">
+          <div className="classical-glossary-title">
+            文言文黄灯门禁：先核对重点实虚词直译，再进入情感赏析
+          </div>
+          <div className="classical-glossary-list">
             {passage.parentGuide.classicalGlossary.map((g, i) => (
-              <span key={i} className="mark-chip">
+              <span key={i}>
                 <strong>{g.word}</strong>：{g.meaning}
               </span>
             ))}
@@ -349,16 +369,16 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
         </div>
       )}
 
-      {/* Title & Author */}
-      <div className="reader-header">
+      {/* Editorial Chapter Header */}
+      <header className="reader-header">
         <h1 className="reader-title">{passage.title}</h1>
         <div className="reader-byline">
           {passage.dynastyOrPeriod ? `〔${passage.dynastyOrPeriod}〕` : ''}
-          {passage.author || '佚名'} · 适用学段：{passage.gradeLevel}
+          {passage.author || '佚名'} · {passage.gradeLevel} · {passage.genreLabel}
         </div>
-      </div>
+      </header>
 
-      {/* Paragraphs / Poetry Lines */}
+      {/* Paragraphs / Poetry Lines with Clean Margin Gutter */}
       {passage.paragraphs.map((para) => {
         const paraMarks = marks.filter((m) => m.paraIndex === para.index);
         const isHighlighted = highlightedParaIndices.includes(para.index);
@@ -384,40 +404,45 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
               onPickParagraphEvidence(para.index, quote);
             }}
           >
-            <p className="para-text">
-              <span className="para-index-tag">
-                {isPoetry ? `第${para.index}联` : `第${para.index}段`}
-              </span>
-              {renderRichParagraphText(para.text, para.annotations, paraMarks)}
-            </p>
+            <span className="para-index-tag" aria-hidden="true">
+              {isPoetry ? `第${para.index}联` : `第${para.index}段`}
+            </span>
 
-            {paraMarks.length > 0 && (
-              <div className="para-marks-row">
-                {paraMarks.map((m) => (
-                  <span key={m.id} className={`mark-chip ${m.markType}`}>
-                    <span>
-                      {m.markType === 'fact' && '── '}
-                      {m.markType === 'turn' && '△ '}
-                      {m.markType === 'word' && '★ '}
-                      {m.text}
+            <div className="para-body-col">
+              <p className="para-text">
+                {renderRichParagraphText(para.text, para.annotations, paraMarks)}
+              </p>
+
+              {paraMarks.length > 0 && (
+                <div className="para-marks-row">
+                  {paraMarks.map((m) => (
+                    <span key={m.id} className={`mark-chip ${m.markType}`}>
+                      <span>
+                        {m.markType === 'fact' && '事实 · '}
+                        {m.markType === 'turn' && '△ '}
+                        {m.markType === 'word' && '★ '}
+                        {m.text}
+                      </span>
+                      <button
+                        type="button"
+                        onMouseUp={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveMark(m.id);
+                        }}
+                        aria-label={`删除批注 ${m.text}`}
+                        title="删除此标记"
+                      >
+                        ×
+                      </button>
                     </span>
-                    <button
-                      onMouseUp={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveMark(m.id);
-                      }}
-                      title="删除此标记"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         );
       })}
-    </div>
+    </article>
   );
 };
