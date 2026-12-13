@@ -11,7 +11,7 @@ import type {
   ThemeConfig,
   ViewMode,
 } from './types';
-import { api, createEmptySession, errorMessage } from './utils/api';
+import { SessionConflictError, api, createEmptySession, errorMessage } from './utils/api';
 import { LEFT_PANE_RANGE, WORD_LENS_META, makeUid, syncStep4DerivedFields } from './utils/schema';
 import { applyThemeToDom } from './utils/themeEngine';
 import { TopBar } from './components/TopBar';
@@ -40,10 +40,15 @@ export const App: React.FC = () => {
   const [archetypes, setArchetypes] = useState<ArchetypeItem[]>([]);
   const [emotions, setEmotions] = useState<EmotionUmbrella[]>([]);
   const [themes, setThemes] = useState<ThemeConfig[]>([]);
+  const themesRef = useRef<ThemeConfig[]>([]);
   const [passages, setPassages] = useState<PassagePack[]>([]);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [sessionConflicts, setSessionConflicts] = useState<Record<string, SessionRecord>>({});
+  const sessionConflictsRef = useRef<Record<string, SessionRecord>>({});
   const passagesRef = useRef<PassagePack[]>([]);
   const deletingPassageIdsRef = useRef(new Set<string>());
+  const clientIdRef = useRef<string>(makeUid('tab'));
+  const confirmedRevRef = useRef(new Map<string, number>());
 
   const [activePassageId, setActivePassageId] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('challenge');
@@ -63,6 +68,7 @@ export const App: React.FC = () => {
   const [leftWidthPct, setLeftWidthPct] = useState(46);
   const leftWidthRef = useRef(46);
   const [draggingSplit, setDraggingSplit] = useState(false);
+  const draggingSplitRef = useRef(false);
 
   const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => {
     setToast({ id: Date.now(), text, kind });
@@ -88,8 +94,12 @@ export const App: React.FC = () => {
         setArchetypes(data.archetypes);
         setEmotions(data.emotions);
         setThemes(data.themes);
+        themesRef.current = data.themes;
         passagesRef.current = data.passages;
         setPassages(data.passages);
+        for (const s of data.sessions) {
+          confirmedRevRef.current.set(s.passageId, s.rev ?? 0);
+        }
         setSessions(data.sessions);
         setWarnings(data.warnings ?? []);
         setScaffoldLevel(data.config.defaultScaffoldLevel || 'L1');
@@ -118,9 +128,11 @@ export const App: React.FC = () => {
   const syncUiFromConfig = useCallback((snapshot: AppConfig) => {
     setConfig(snapshot);
     setScaffoldLevel(snapshot.defaultScaffoldLevel || 'L1');
-    const nextWidth = snapshot.leftPaneWidthPercent || 46;
-    leftWidthRef.current = nextWidth;
-    setLeftWidthPct(nextWidth);
+    if (!draggingSplitRef.current) {
+      const nextWidth = snapshot.leftPaneWidthPercent || 46;
+      leftWidthRef.current = nextWidth;
+      setLeftWidthPct(nextWidth);
+    }
   }, []);
 
   /** Optimistic update; server writes are serialized, only the latest response is applied. */
@@ -152,38 +164,53 @@ export const App: React.FC = () => {
 
   const activeTheme =
     themes.find((t) => t.id === config?.activeThemeId) || themes[0] || null;
+  const readingFontSize = config?.readingFontSize;
 
   useEffect(() => {
-    if (activeTheme && config) {
-      applyThemeToDom(activeTheme, config.readingFontSize || 19);
+    if (activeTheme && readingFontSize !== undefined) {
+      applyThemeToDom(activeTheme, readingFontSize || 19);
     }
-  }, [activeTheme, config?.readingFontSize]);
+  }, [activeTheme, readingFontSize]);
 
   /* ------------------------------ split resizer ------------------------------ */
+  const finishSplitDrag = useCallback(() => {
+    if (!draggingSplitRef.current) return;
+    draggingSplitRef.current = false;
+    setDraggingSplit(false);
+    document.body.classList.remove('is-resizing');
+    void handleUpdateConfig({ leftPaneWidthPercent: leftWidthRef.current });
+  }, [handleUpdateConfig]);
+
+  const updateSplitFromClientX = useCallback((clientX: number) => {
+    const vw = window.innerWidth || 1;
+    const pct = Math.min(
+      LEFT_PANE_RANGE.max,
+      Math.max(LEFT_PANE_RANGE.min, (clientX / vw) * 100)
+    );
+    const rounded = Math.round(pct * 10) / 10;
+    leftWidthRef.current = rounded;
+    setLeftWidthPct(rounded);
+  }, []);
+
   useEffect(() => {
     if (!draggingSplit) return;
     document.body.classList.add('is-resizing');
-    const onMove = (e: MouseEvent) => {
-      const pct = Math.min(
-        LEFT_PANE_RANGE.max,
-        Math.max(LEFT_PANE_RANGE.min, (e.clientX / window.innerWidth) * 100)
-      );
-      const rounded = Math.round(pct * 10) / 10;
-      leftWidthRef.current = rounded;
-      setLeftWidthPct(rounded);
+    const onPointerMove = (e: PointerEvent) => {
+      updateSplitFromClientX(e.clientX);
     };
-    const onUp = () => {
-      setDraggingSplit(false);
-      void handleUpdateConfig({ leftPaneWidthPercent: leftWidthRef.current });
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    const onEnd = () => finishSplitDrag();
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', onEnd);
     return () => {
       document.body.classList.remove('is-resizing');
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('blur', onEnd);
     };
-  }, [draggingSplit, handleUpdateConfig]);
+  }, [draggingSplit, finishSplitDrag, updateSplitFromClientX]);
 
   /* ------------------------------ sessions & persistence ------------------------------ */
   const sessionsRef = useRef<SessionRecord[]>([]);
@@ -194,6 +221,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     passagesRef.current = passages;
   }, [passages]);
+
+  useEffect(() => {
+    themesRef.current = themes;
+  }, [themes]);
+
+  useEffect(() => {
+    sessionConflictsRef.current = sessionConflicts;
+  }, [sessionConflicts]);
 
   const isPassageWritable = useCallback(
     (passageId: string) =>
@@ -209,26 +244,84 @@ export const App: React.FC = () => {
     dirtyRef.current.delete(passageId);
   }, []);
 
+  const markSessionConflict = useCallback(
+    (passageId: string, serverSession: SessionRecord) => {
+      clearPendingSessionSave(passageId);
+      setSessionConflicts((prev) => {
+        const next = { ...prev, [passageId]: serverSession };
+        sessionConflictsRef.current = next;
+        return next;
+      });
+    },
+    [clearPendingSessionSave]
+  );
+
+  const clearSessionConflict = useCallback((passageId: string) => {
+    setSessionConflicts((prev) => {
+      if (!Object.prototype.hasOwnProperty.call(prev, passageId)) return prev;
+      const next = { ...prev };
+      delete next[passageId];
+      sessionConflictsRef.current = next;
+      return next;
+    });
+  }, []);
+
   /** Saves the *latest* state of one session; saves of the same session are chained (never reordered). */
   const persistSession = useCallback(
-    (passageId: string) => {
+    (passageId: string, opts: { forceOverwrite?: boolean } = {}) => {
       saveTimersRef.current.delete(passageId);
       if (!isPassageWritable(passageId)) return;
+      if (!opts.forceOverwrite && Object.prototype.hasOwnProperty.call(sessionConflictsRef.current, passageId)) {
+        return;
+      }
       const prevChain = saveChainRef.current.get(passageId) ?? Promise.resolve();
       const nextChain = prevChain.then(async () => {
         if (!isPassageWritable(passageId)) return;
+        if (!opts.forceOverwrite && Object.prototype.hasOwnProperty.call(sessionConflictsRef.current, passageId)) {
+          return;
+        }
         const latest = sessionsRef.current.find((s) => s.passageId === passageId);
         if (!latest) return;
+        const baseRev = confirmedRevRef.current.get(passageId) ?? 0;
         try {
-          await api.saveSession(latest);
+          const saved = await api.saveSession(latest, {
+            clientId: clientIdRef.current,
+            baseRev,
+            forceOverwrite: opts.forceOverwrite,
+          });
+          const savedRev = saved.rev ?? 0;
+          const curLatest = sessionsRef.current.find((s) => s.passageId === passageId);
+          const curLocalRev = curLatest?.rev ?? latest.rev ?? 0;
+          if (!opts.forceOverwrite && savedRev > curLocalRev) {
+            // Fallback guard when talking to a server that returns 200 with a newer rev from elsewhere.
+            markSessionConflict(passageId, saved);
+            return;
+          }
+          confirmedRevRef.current.set(
+            passageId,
+            Math.max(confirmedRevRef.current.get(passageId) ?? 0, savedRev)
+          );
+          if (opts.forceOverwrite) {
+            clearSessionConflict(passageId);
+            if (savedRev > curLocalRev) {
+              setSessions((prev) =>
+                prev.map((s) => (s.passageId === passageId ? { ...s, rev: savedRev } : s))
+              );
+            }
+            notify('已以当前窗口内容覆盖保存', 'info');
+          }
         } catch (err) {
           if (!isPassageWritable(passageId)) return;
+          if (err instanceof SessionConflictError) {
+            markSessionConflict(passageId, err.serverSession);
+            return;
+          }
           notify(`学习进度保存失败：${errorMessage(err)}`);
         }
       });
       saveChainRef.current.set(passageId, nextChain);
     },
-    [isPassageWritable, notify]
+    [clearSessionConflict, isPassageWritable, markSessionConflict, notify]
   );
 
   // Per-session debounce: editing passage B never cancels the pending save of passage A.
@@ -237,6 +330,7 @@ export const App: React.FC = () => {
     if (dirtyRef.current.size === 0) return;
     for (const pid of dirtyRef.current) {
       if (!isPassageWritable(pid)) continue;
+      if (Object.prototype.hasOwnProperty.call(sessionConflictsRef.current, pid)) continue;
       const existing = saveTimersRef.current.get(pid);
       if (existing !== undefined) window.clearTimeout(existing);
       saveTimersRef.current.set(
@@ -253,8 +347,29 @@ export const App: React.FC = () => {
       for (const [pid, handle] of saveTimersRef.current) {
         window.clearTimeout(handle);
         if (!isPassageWritable(pid)) continue;
+        if (Object.prototype.hasOwnProperty.call(sessionConflictsRef.current, pid)) continue;
         const latest = sessionsRef.current.find((s) => s.passageId === pid);
-        if (latest) api.saveSession(latest, { keepalive: true }).catch(() => undefined);
+        if (latest) {
+          const baseRev = confirmedRevRef.current.get(pid) ?? 0;
+          api
+            .saveSession(latest, {
+              keepalive: true,
+              clientId: clientIdRef.current,
+              baseRev,
+            })
+            .then((saved) => {
+              const savedRev = saved.rev ?? 0;
+              confirmedRevRef.current.set(
+                pid,
+                Math.max(confirmedRevRef.current.get(pid) ?? 0, savedRev)
+              );
+            })
+            .catch((err) => {
+              if (err instanceof SessionConflictError) {
+                markSessionConflict(pid, err.serverSession);
+              }
+            });
+        }
       }
       saveTimersRef.current.clear();
     };
@@ -267,7 +382,33 @@ export const App: React.FC = () => {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isPassageWritable]);
+  }, [isPassageWritable, markSessionConflict]);
+
+  const handleResolveConflictAcceptServer = useCallback(
+    (passageId: string) => {
+      const serverSession = sessionConflictsRef.current[passageId];
+      if (!serverSession) return;
+      clearPendingSessionSave(passageId);
+      confirmedRevRef.current.set(passageId, serverSession.rev ?? 0);
+      setSessions((prev) => {
+        const idx = prev.findIndex((s) => s.passageId === passageId);
+        if (idx === -1) return [serverSession, ...prev];
+        const copy = prev.slice();
+        copy[idx] = serverSession;
+        return copy;
+      });
+      clearSessionConflict(passageId);
+      notify('已同步其他窗口的最新进度', 'info');
+    },
+    [clearPendingSessionSave, clearSessionConflict, notify]
+  );
+
+  const handleResolveConflictForceLocal = useCallback(
+    (passageId: string) => {
+      persistSession(passageId, { forceOverwrite: true });
+    },
+    [persistSession]
+  );
 
   /** True functional update: the updater always receives the latest committed session. */
   const updateSession = useCallback(
@@ -313,6 +454,17 @@ export const App: React.FC = () => {
     [activePassageKey, updateSession]
   );
 
+  // Cancel evidence-binding mode automatically if its target claim was deleted or passage switched to non-literary.
+  useEffect(() => {
+    if (!pickingEvidenceTarget) return;
+    if (
+      activePassage?.genreLight === 'red-nonliterary' ||
+      !currentSession.step4Claims.some((c) => c.id === pickingEvidenceTarget.claimId)
+    ) {
+      setPickingEvidenceTarget(null);
+    }
+  }, [activePassage?.genreLight, currentSession.step4Claims, pickingEvidenceTarget]);
+
   /* ------------------------------ marks & evidence ------------------------------ */
   const handleAddMark = (
     paraIndex: number,
@@ -320,6 +472,24 @@ export const App: React.FC = () => {
     markType: TextAnnotationMark['markType'],
     startOffset?: number
   ) => {
+    const duplicateNow = currentSession.marks.some(
+      (m) =>
+        m.paraIndex === paraIndex &&
+        m.text === text &&
+        m.markType === markType &&
+        (m.startOffset ?? -1) === (startOffset ?? -1)
+    );
+    if (duplicateNow) return;
+
+    const isNonLiterary = activePassage?.genreLight === 'red-nonliterary';
+    const hadProbeBefore = currentSession.step5Probes.some(
+      (p) => p.word === text && (p.paraIndex ?? 0) === paraIndex
+    );
+
+    const markId = makeUid('m');
+    const probeId = makeUid('probe');
+    const createdAt = new Date().toISOString();
+
     updateCurrentSession((prev) => {
       const duplicate = prev.marks.some(
         (m) =>
@@ -330,18 +500,16 @@ export const App: React.FC = () => {
       );
       if (duplicate) return prev;
 
-      const markId = makeUid('m');
       const newMark: TextAnnotationMark = {
         id: markId,
         paraIndex,
         text,
         markType,
-        createdAt: new Date().toISOString(),
+        createdAt,
         ...(startOffset !== undefined ? { startOffset } : {}),
       };
       const isLongDetail = text.length > 12;
       const defaultLens = isLongDetail ? ('detail-voice' as const) : ('kinetic-precision' as const);
-      const isNonLiterary = activePassage?.genreLight === 'red-nonliterary';
       const alreadyHasProbe = prev.step5Probes.some(
         (p) => p.word === text && (p.paraIndex ?? 0) === paraIndex
       );
@@ -350,7 +518,7 @@ export const App: React.FC = () => {
           ? [
               ...prev.step5Probes,
               {
-                id: makeUid('probe'),
+                id: probeId,
                 word: text,
                 paraIndex,
                 lens: defaultLens,
@@ -373,8 +541,13 @@ export const App: React.FC = () => {
         step5Probes: nextProbes,
       };
     });
-    if (markType === 'word' && activePassage?.genreLight !== 'red-nonliterary') {
-      notify(`已将「${text}」送入第 5 步抠词卡`, 'info');
+    if (markType === 'word' && !isNonLiterary) {
+      notify(
+        hadProbeBefore
+          ? `已标注「${text}」（第 5 步中已有该抠词卡）`
+          : `已将「${text}」送入第 5 步抠词卡`,
+        'info'
+      );
     }
   };
 
@@ -464,7 +637,11 @@ export const App: React.FC = () => {
       setThemes(data.themes);
       setSessions((prev) => {
         const known = new Set(prev.map((s) => s.passageId));
-        return [...prev, ...data.sessions.filter((s) => !known.has(s.passageId))];
+        const added = data.sessions.filter((s) => !known.has(s.passageId));
+        for (const s of added) {
+          confirmedRevRef.current.set(s.passageId, s.rev ?? 0);
+        }
+        return [...prev, ...added];
       });
       setWarnings(data.warnings ?? []);
     } catch (err) {
@@ -492,6 +669,8 @@ export const App: React.FC = () => {
     libraryMutationRef.current += 1;
     deletingPassageIdsRef.current.delete(id);
     clearPendingSessionSave(id);
+    clearSessionConflict(id);
+    confirmedRevRef.current.delete(id);
     saveChainRef.current.delete(id);
 
     const remaining = passagesRef.current.filter((p) => p.id !== id);
@@ -500,21 +679,26 @@ export const App: React.FC = () => {
     setPassages((prev) => prev.filter((p) => p.id !== id));
     setSessions((prev) => prev.filter((s) => s.passageId !== id));
     if (activePassage?.id === id) {
-      selectPassage(remaining[0]?.id ?? '');
+      const nextFallback =
+        remaining.find((p) => !deletingPassageIdsRef.current.has(p.id)) ?? remaining[0];
+      selectPassage(nextFallback?.id ?? '');
     }
   };
 
   const handleThemeSaved = (saved: ThemeConfig) => {
     setThemes((prev) => {
       const exists = prev.some((t) => t.id === saved.id);
-      return exists ? prev.map((t) => (t.id === saved.id ? saved : t)) : [...prev, saved];
+      const next = exists ? prev.map((t) => (t.id === saved.id ? saved : t)) : [...prev, saved];
+      themesRef.current = next;
+      return next;
     });
     void handleUpdateConfig({ activeThemeId: saved.id });
   };
 
   const handleThemeDeleted = (deletedId: string) => {
-    const remaining = themes.filter((t) => t.id !== deletedId);
-    setThemes(remaining);
+    const remaining = themesRef.current.filter((t) => t.id !== deletedId);
+    themesRef.current = remaining;
+    setThemes((prev) => prev.filter((t) => t.id !== deletedId));
     if (activeTheme?.id === deletedId) {
       const fallback = remaining.find((t) => t.isBuiltIn) ?? remaining[0];
       if (fallback) void handleUpdateConfig({ activeThemeId: fallback.id });
@@ -563,6 +747,31 @@ export const App: React.FC = () => {
         onOpenAnalytics={() => setActiveModal('analytics')}
         onOpenSettings={() => setActiveModal('settings')}
       />
+
+      {activePassage && Object.prototype.hasOwnProperty.call(sessionConflicts, activePassage.id) && (
+        <div className="app-banner" role="alert">
+          <div>
+            <strong>检测到多窗口进度冲突：</strong>
+            《{activePassage.title}》已在其他标签页或窗口被修改，为防止覆盖丢失，自动保存已暂停。请选择保留版本：
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="primary-btn compact-btn"
+              onClick={() => handleResolveConflictAcceptServer(activePassage.id)}
+            >
+              采用其他窗口的最新进度
+            </button>
+            <button
+              type="button"
+              className="secondary-btn compact-btn"
+              onClick={() => handleResolveConflictForceLocal(activePassage.id)}
+            >
+              以当前窗口内容覆盖保存
+            </button>
+          </div>
+        </div>
+      )}
 
       {warnings.length > 0 && (
         <div className="app-banner" role="status">
@@ -637,12 +846,45 @@ export const App: React.FC = () => {
             </div>
 
             <div
+              role="separator"
+              tabIndex={0}
+              aria-orientation="vertical"
+              aria-label="左右分屏宽度调节条"
+              aria-valuemin={LEFT_PANE_RANGE.min}
+              aria-valuemax={LEFT_PANE_RANGE.max}
+              aria-valuenow={Math.round(leftWidthPct)}
               className={`split-resizer ${draggingSplit ? 'dragging' : ''}`}
-              onMouseDown={(e) => {
+              onPointerDown={(e) => {
                 e.preventDefault();
+                if (typeof e.currentTarget.setPointerCapture === 'function') {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore synthetic pointer events without an active pointer
+                  }
+                }
+                draggingSplitRef.current = true;
                 setDraggingSplit(true);
               }}
-              title="左右拖拽调节分屏比例"
+              onPointerMove={(e) => {
+                if (draggingSplitRef.current) updateSplitFromClientX(e.clientX);
+              }}
+              onPointerUp={() => finishSplitDrag()}
+              onPointerCancel={() => finishSplitDrag()}
+              onLostPointerCapture={() => finishSplitDrag()}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                const delta = e.key === 'ArrowLeft' ? -2 : 2;
+                const next = Math.min(
+                  LEFT_PANE_RANGE.max,
+                  Math.max(LEFT_PANE_RANGE.min, Math.round((leftWidthRef.current + delta) * 10) / 10)
+                );
+                leftWidthRef.current = next;
+                setLeftWidthPct(next);
+                void handleUpdateConfig({ leftPaneWidthPercent: next });
+              }}
+              title="左右拖拽或按方向键调节分屏比例"
             />
 
             <RightWorkspace
@@ -661,6 +903,7 @@ export const App: React.FC = () => {
                   return next;
                 });
               }}
+              onCancelPickEvidence={() => setPickingEvidenceTarget(null)}
               onHighlightParas={triggerHighlightParas}
               onUpdateSession={updateCurrentSession}
               onRemoveStep5Probe={handleRemoveStep5Probe}
@@ -698,6 +941,7 @@ export const App: React.FC = () => {
             onPassageDeleteStart={handlePassageDeleteStart}
             onPassageDeleteFailed={handlePassageDeleteFailed}
             onPassageDeleted={handlePassageDeleted}
+            onNotify={notify}
             onClose={closeModal}
           />
         )}
@@ -719,6 +963,7 @@ export const App: React.FC = () => {
             activeTheme={activeTheme}
             onThemeSaved={handleThemeSaved}
             onThemeDeleted={handleThemeDeleted}
+            onNotify={notify}
             onClose={closeModal}
           />
         )}
@@ -727,6 +972,7 @@ export const App: React.FC = () => {
           <SettingsModal
             config={config}
             onSaveConfig={handleUpdateConfig}
+            onNotify={notify}
             onClose={closeModal}
           />
         )}

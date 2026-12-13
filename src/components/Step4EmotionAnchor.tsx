@@ -43,6 +43,7 @@ interface Step4EmotionAnchorProps {
   scaffoldLevel: ScaffoldLevel;
   pickingEvidenceClaimId: string | null;
   onStartPickEvidence: (claimId: string, label: string) => void;
+  onCancelPickEvidence?: () => void;
   onHighlightParas: (indices: number[]) => void;
   onUpdateSession: (updater: (prev: SessionRecord) => SessionRecord) => void;
   onUnlockNext: () => void;
@@ -90,58 +91,66 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
   scaffoldLevel,
   pickingEvidenceClaimId,
   onStartPickEvidence,
+  onCancelPickEvidence,
   onHighlightParas,
   onUpdateSession,
   onUnlockNext,
 }) => {
-  const isAuthorFocusedGenre =
-    passage.genreLight === 'green-poetry' || passage.genreLabel.includes('咏物');
+  const isPoetry = passage.genreLight === 'green-poetry';
+  const isAuthorFocusedGenre = isPoetry || passage.genreLabel.includes('咏物');
   const defaultRole: HolderRole = isAuthorFocusedGenre ? 'author' : 'character';
 
-  const [expandedClaimId, setExpandedClaimId] = useState<string>(
-    () => session.step4Claims[0]?.id ?? ''
+  const [expandedClaimId, setExpandedClaimId] = useState<string | null>(
+    () => session.step4Claims[0]?.id ?? null
   );
   const [showAllRolesByClaim, setShowAllRolesByClaim] = useState<Record<string, boolean>>({});
   const [l2RevealedByClaim, setL2RevealedByClaim] = useState<Record<string, boolean>>({});
   const [customWordByClaim, setCustomWordByClaim] = useState<Record<string, string>>({});
-  const [showCharacterRolesInPoetry, setShowCharacterRolesInPoetry] = useState(false);
+  const [showCharacterRolesInPoetry, setShowCharacterRolesInPoetry] = useState(
+    () => session.step4Claims.some((c) => c.holderRole !== 'author')
+  );
 
   const pattern = session.step4Pattern;
   const claims = session.step4Claims;
   const readyClaims = useMemo(() => claims.filter((c) => c.word.trim()), [claims]);
 
-  // Keep expandedClaimId pointing at an existing card if claims change
-  const effectiveExpandedId = claims.some((c) => c.id === expandedClaimId)
-    ? expandedClaimId
-    : (claims[0]?.id ?? '');
+  // null means user explicitly collapsed all cards; fall back to claims[0] only when the
+  // previously expanded card was deleted.
+  const effectiveExpandedId =
+    expandedClaimId === null
+      ? null
+      : claims.some((c) => c.id === expandedClaimId)
+        ? expandedClaimId
+        : (claims[0]?.id ?? null);
 
-  const commitSession = (updater: (prev: SessionRecord) => SessionRecord) => {
-    onUpdateSession((prev) => syncStep4DerivedFields(updater(prev)));
+  const commitSession = (
+    updater: (prev: SessionRecord) => SessionRecord,
+    renamedWord?: { from: string; to: string }
+  ) => {
+    onUpdateSession((prev) => syncStep4DerivedFields(updater(prev), { isPoetry, renamedWord }));
   };
 
   const handleSelectPattern = (nextPattern: EmotionPattern) => {
     const stages = PATTERN_META[nextPattern].defaultStages;
-    let firstCreatedId = '';
+    // Generate candidate claims outside the setState updater so the updater stays pure
+    // under React StrictMode and automatic batching.
+    const preCreated: EmotionClaim[] = stages.map((stageLabel, idx) => ({
+      id: makeUid('claim'),
+      stageLabel,
+      holderRole:
+        nextPattern === 'dual-layer' && idx === 1 && !isAuthorFocusedGenre
+          ? 'narrator-now'
+          : defaultRole,
+      target: '',
+      umbrellaId: '',
+      word: '',
+      source: 'dict',
+    }));
 
+    const wasEmpty = claims.length === 0;
     commitSession((prev) => {
       if (prev.step4Claims.length === 0) {
-        const created: EmotionClaim[] = stages.map((stageLabel, idx) => {
-          const id = makeUid('claim');
-          if (idx === 0) firstCreatedId = id;
-          return {
-            id,
-            stageLabel,
-            holderRole:
-              nextPattern === 'dual-layer' && idx === 1 && !isAuthorFocusedGenre
-                ? 'narrator-now'
-                : defaultRole,
-            target: '',
-            umbrellaId: '',
-            word: '',
-            source: 'dict',
-          };
-        });
-        return { ...prev, step4Pattern: nextPattern, step4Claims: created };
+        return { ...prev, step4Pattern: nextPattern, step4Claims: preCreated };
       }
 
       // Preserve existing work; gently update untouched default stage labels to match the new pattern.
@@ -152,7 +161,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
       return { ...prev, step4Pattern: nextPattern, step4Claims: relabeled };
     });
 
-    if (firstCreatedId) setExpandedClaimId(firstCreatedId);
+    if (wasEmpty && preCreated[0]) setExpandedClaimId(preCreated[0].id);
   };
 
   const handleAddClaim = () => {
@@ -191,36 +200,100 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
     setExpandedClaimId(newId);
   };
 
-  const handleRemoveClaim = (claimId: string) => {
+  const handleRemoveClaim = (claim: EmotionClaim) => {
+    const hasContent = Boolean(
+      claim.word.trim() || claim.target.trim() || claim.evidenceParaIndex
+    );
+    if (
+      hasContent &&
+      !window.confirm(
+        `确定删除锚点卡「${claim.stageLabel || claim.word || '未命名'}」吗？已填写的对象、铁证和落词将被移除。`
+      )
+    ) {
+      return;
+    }
+    if (pickingEvidenceClaimId === claim.id) {
+      onCancelPickEvidence?.();
+    }
     commitSession((prev) => ({
       ...prev,
-      step4Claims: prev.step4Claims.filter((c) => c.id !== claimId),
+      step4Claims: prev.step4Claims.filter((c) => c.id !== claim.id),
     }));
   };
 
-  const updateClaim = (claimId: string, patch: Partial<EmotionClaim>) => {
-    commitSession((prev) => ({
-      ...prev,
-      step4Claims: prev.step4Claims.map((c) => (c.id === claimId ? { ...c, ...patch } : c)),
-    }));
+  const updateClaim = (
+    claimId: string,
+    patch: Partial<EmotionClaim>,
+    renamedWord?: { from: string; to: string }
+  ) => {
+    commitSession(
+      (prev) => ({
+        ...prev,
+        step4Claims: prev.step4Claims.map((c) => (c.id === claimId ? { ...c, ...patch } : c)),
+      }),
+      renamedWord
+    );
+  };
+
+  const handleSelectUmbrella = (claim: EmotionClaim, nextUmbrella: EmotionUmbrella) => {
+    if (claim.umbrellaId === nextUmbrella.id) return;
+    const prevWord = claim.word.trim();
+    if (prevWord && claim.source === 'dict') {
+      const stillInNext = nextUmbrella.subEmotions.some((s) => s.word === prevWord);
+      if (!stillInNext) {
+        updateClaim(claim.id, {
+          umbrellaId: nextUmbrella.id,
+          word: '',
+          category: undefined,
+          source: 'dict',
+        });
+        return;
+      }
+    }
+    if (prevWord && claim.source === 'plain') {
+      const inNextPlain = Boolean(nextUmbrella.plainWords?.includes(prevWord));
+      updateClaim(claim.id, {
+        umbrellaId: nextUmbrella.id,
+        source: inNextPlain ? 'plain' : 'custom',
+        ...(inNextPlain ? {} : { category: undefined }),
+      });
+      return;
+    }
+    updateClaim(claim.id, { umbrellaId: nextUmbrella.id });
   };
 
   const handlePickDictWord = (claim: EmotionClaim, umbrellaId: string, item: SubEmotionItem) => {
-    updateClaim(claim.id, {
-      umbrellaId,
-      word: item.word,
-      category: item.category ?? 'emotion',
-      source: 'dict',
-    });
+    const renamed =
+      claim.word.trim() && claim.word.trim() !== item.word
+        ? { from: claim.word.trim(), to: item.word }
+        : undefined;
+    updateClaim(
+      claim.id,
+      {
+        umbrellaId,
+        word: item.word,
+        category: item.category ?? 'emotion',
+        source: 'dict',
+      },
+      renamed
+    );
   };
 
   const handlePickPlainWord = (claim: EmotionClaim, umbrellaId: string, plainWord: string) => {
-    updateClaim(claim.id, {
-      umbrellaId,
-      word: plainWord,
-      category: 'emotion',
-      source: 'plain',
-    });
+    const renamed =
+      claim.word.trim() && claim.word.trim() !== plainWord
+        ? { from: claim.word.trim(), to: plainWord }
+        : undefined;
+    updateClaim(
+      claim.id,
+      {
+        umbrellaId,
+        word: plainWord,
+        category: 'emotion',
+        source: 'plain',
+      },
+      renamed
+    );
   };
 
   const handleApplyCustomWord = (claim: EmotionClaim, rawWord: string) => {
@@ -235,19 +308,32 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
         return;
       }
     }
+    const renamed =
+      claim.word.trim() && claim.word.trim() !== w
+        ? { from: claim.word.trim(), to: w }
+        : undefined;
     const plainMatch = findPlainWordMatch(w, emotions, claim.umbrellaId);
     if (plainMatch) {
-      updateClaim(claim.id, {
-        umbrellaId: claim.umbrellaId || plainMatch.umbrella.id,
-        word: w,
-        category: 'emotion',
-        source: 'plain',
-      });
+      updateClaim(
+        claim.id,
+        {
+          umbrellaId: claim.umbrellaId || plainMatch.umbrella.id,
+          word: w,
+          category: 'emotion',
+          source: 'plain',
+        },
+        renamed
+      );
     } else {
-      updateClaim(claim.id, {
-        word: w,
-        source: 'custom',
-      });
+      updateClaim(
+        claim.id,
+        {
+          word: w,
+          category: undefined,
+          source: 'custom',
+        },
+        renamed
+      );
     }
     setCustomWordByClaim((prev) => ({ ...prev, [claim.id]: '' }));
   };
@@ -414,7 +500,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                       className="claim-card-toggle"
                       aria-expanded={isExpanded}
                       onClick={() =>
-                        setExpandedClaimId(isExpanded && claims.length > 1 ? '' : claim.id)
+                        setExpandedClaimId(isExpanded ? null : claim.id)
                       }
                     >
                       {isExpanded ? (
@@ -451,7 +537,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                         type="button"
                         className="secondary-btn compact-btn danger-text"
                         aria-label={`删除锚点卡 ${claim.stageLabel || idx + 1}`}
-                        onClick={() => handleRemoveClaim(claim.id)}
+                        onClick={() => handleRemoveClaim(claim)}
                       >
                         <Trash2 size={13} aria-hidden="true" />
                       </button>
@@ -481,7 +567,9 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                         <div className="claim-role-group">
                           <span className="claim-sub-label">主体视角</span>
                           <div className="capsule-wrap">
-                            {isAuthorFocusedGenre && !showCharacterRolesInPoetry ? (
+                            {isAuthorFocusedGenre &&
+                            !showCharacterRolesInPoetry &&
+                            claim.holderRole === 'author' ? (
                               <>
                                 <span className="emotion-capsule selected" style={{ cursor: 'default' }}>
                                   <Feather size={12} aria-hidden="true" />
@@ -592,11 +680,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                                 type="button"
                                 className={`umbrella-chip ${isPicked ? 'selected' : ''}`}
                                 aria-pressed={isPicked}
-                                onClick={() =>
-                                  updateClaim(claim.id, {
-                                    umbrellaId: u.id,
-                                  })
-                                }
+                                onClick={() => handleSelectUmbrella(claim, u)}
                               >
                                 <span className="umbrella-chip-name">{u.name}</span>
                               </button>
@@ -646,6 +730,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                                   }))
                                 }
                                 onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                                   if (e.key === 'Enter') {
                                     handleApplyCustomWord(claim, customWordByClaim[claim.id] ?? '');
                                   }
@@ -778,6 +863,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
                                   }))
                                 }
                                 onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                                   if (e.key === 'Enter') {
                                     handleApplyCustomWord(claim, customWordByClaim[claim.id] ?? '');
                                   }
@@ -870,7 +956,7 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
       )}
 
       {/* 4c. Auto-Synthesized Emotion Anchor Sentence */}
-      {readyClaims.length > 0 && (
+      {(readyClaims.length > 0 || session.step4CompositeDraft.trim().length > 0) && (
         <div className="step-sub-section">
           <div className="anchor-list-head" style={{ marginBottom: 6 }}>
             <label className="field-label" htmlFor="step4-anchor-draft" style={{ marginBottom: 0 }}>
@@ -879,13 +965,22 @@ export const Step4EmotionAnchor: React.FC<Step4EmotionAnchorProps> = ({
             <button
               type="button"
               className="secondary-btn compact-btn"
-              onClick={() =>
+              onClick={() => {
+                const synthesized = synthesizeStep4Anchor(session.step4Pattern, session.step4Claims);
+                if (
+                  session.step4AnchorEdited &&
+                  session.step4CompositeDraft.trim() &&
+                  session.step4CompositeDraft.trim() !== synthesized.trim() &&
+                  !window.confirm('当前情感锚定句已手动修改，确定按锚点卡重新生成并覆盖吗？')
+                ) {
+                  return;
+                }
                 onUpdateSession((prev) => ({
                   ...prev,
                   step4AnchorEdited: false,
                   step4CompositeDraft: synthesizeStep4Anchor(prev.step4Pattern, prev.step4Claims),
-                }))
-              }
+                }));
+              }}
             >
               <RefreshCw size={12} aria-hidden="true" />
               <span>按锚点卡重新生成</span>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MapPin,
   Sparkles,
@@ -54,6 +54,17 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
   // One flag per question, so concurrent diagnoses don't clobber each other's loading state.
   const [diagnosingIds, setDiagnosingIds] = useState<Set<string>>(() => new Set());
   const [aiError, setAiError] = useState<Record<string, string>>({});
+  const [aiNotice, setAiNotice] = useState<Record<string, string>>({});
+  const [upgradeWarn, setUpgradeWarn] = useState<Record<string, string>>({});
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const updateAttempt = (qId: string, updater: (cur: QuestionAttempt) => QuestionAttempt) => {
     // onUpdateSession is a true functional update bound to this passage, so it is safe to call
@@ -71,8 +82,13 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
   };
 
   const runAiDiagnose = async (q: PassageQuestion, initialAnswer: string) => {
+    const sentAnswer = initialAnswer.trim();
+    const initialHitsKey = [...(ownGet(sessionRef.current.questionAttempts, q.id)?.hitRubricIds ?? [])]
+      .sort()
+      .join(',');
     setDiagnosingIds((prev) => new Set(prev).add(q.id));
     setAiError((prev) => ({ ...prev, [q.id]: '' }));
+    setAiNotice((prev) => ({ ...prev, [q.id]: '' }));
     try {
       const step5ProbesSummary = session.step5Probes
         .filter((p) => p.note.trim() || p.examDraft?.trim())
@@ -90,25 +106,57 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
       });
       const validIds = new Set(q.rubricPoints.map((r) => r.id));
       const hits = Array.isArray(res.hitRubricIds)
-        ? res.hitRubricIds.filter((id): id is string => typeof id === 'string' && validIds.has(id))
+        ? [...new Set(res.hitRubricIds.filter((id): id is string => typeof id === 'string' && validIds.has(id)))]
         : [];
-      updateAttempt(q.id, (cur) => ({
-        ...cur,
-        initialSubmitted: true,
-        hitRubricIds: [...new Set(hits)],
-        aiSocraticHint: typeof res.socraticHint === 'string' ? res.socraticHint : '',
-      }));
-    } catch (err) {
-      setAiError((prev) => ({
-        ...prev,
-        [q.id]: errorMessage(err),
-      }));
-    } finally {
-      setDiagnosingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(q.id);
-        return next;
+      const nextHint = typeof res.socraticHint === 'string' ? res.socraticHint : '';
+
+      const latestAttempt = ownGet(sessionRef.current.questionAttempts, q.id) || getDefaultAttempt(q.id);
+      if (latestAttempt.initialAnswer.trim() !== sentAnswer) {
+        if (mountedRef.current) {
+          setAiNotice((prev) => ({
+            ...prev,
+            [q.id]: '等待 AI 判点期间你修改了初答，旧版诊断结果已跳过，请重新点击「AI 智能判点与追问」。',
+          }));
+        }
+        return;
+      }
+
+      const latestHitsKey = [...latestAttempt.hitRubricIds].sort().join(',');
+      const manualHitsChanged = latestHitsKey !== initialHitsKey;
+
+      updateAttempt(q.id, (cur) => {
+        if (cur.initialAnswer.trim() !== sentAnswer) return cur;
+        const curHitsKey = [...cur.hitRubricIds].sort().join(',');
+        const preserveManual = manualHitsChanged || curHitsKey !== initialHitsKey;
+        return {
+          ...cur,
+          initialSubmitted: true,
+          hitRubricIds: preserveManual ? cur.hitRubricIds : hits,
+          aiSocraticHint: nextHint,
+        };
       });
+
+      if (manualHitsChanged && mountedRef.current) {
+        setAiNotice((prev) => ({
+          ...prev,
+          [q.id]: 'AI 补漏追问已更新（因诊断期间你手动调整了采分点勾选，已保留你的手动勾选）。',
+        }));
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setAiError((prev) => ({
+          ...prev,
+          [q.id]: errorMessage(err),
+        }));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setDiagnosingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(q.id);
+          return next;
+        });
+      }
     }
   };
 
@@ -188,7 +236,11 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
       {passage.questions.map((q, idx) => {
         const attempt = ownGet(session.questionAttempts, q.id) || getDefaultAttempt(q.id);
         const qAiError = ownGet(aiError, q.id);
+        const qAiNotice = ownGet(aiNotice, q.id);
+        const qUpgradeWarn = ownGet(upgradeWarn, q.id);
         const hasRubric = q.rubricPoints.length > 0;
+        const hasMissedRubric =
+          hasRubric && q.rubricPoints.some((r) => !attempt.hitRubricIds.includes(r.id));
         const cliches = detectAnswerCliches(attempt.initialAnswer);
         const upgradeCliches = detectAnswerCliches(attempt.upgradedAnswer);
         const earnedScore = q.rubricPoints
@@ -252,9 +304,10 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                   rows={3}
                   placeholder="请结合刚才梳理的五步线索，尝试按采分点分条写出你的初答……"
                   value={attempt.initialAnswer}
-                  onChange={(e) =>
-                    updateAttempt(q.id, (cur) => ({ ...cur, initialAnswer: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    if (qAiNotice) setAiNotice((prev) => ({ ...prev, [q.id]: '' }));
+                    updateAttempt(q.id, (cur) => ({ ...cur, initialAnswer: e.target.value }));
+                  }}
                 />
 
                 {/* Live Cliché Radar */}
@@ -292,6 +345,12 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                   <div className="error-note" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>{qAiError}</span>
+                  </div>
+                )}
+
+                {qAiNotice && (
+                  <div className="gentle-nudge-bar" role="status" style={{ marginTop: 8 }}>
+                    {qAiNotice}
                   </div>
                 )}
               </div>
@@ -332,10 +391,11 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                             checked={hit}
                             onChange={(e) => {
                               const checked = e.target.checked;
+                              if (qUpgradeWarn) setUpgradeWarn((prev) => ({ ...prev, [q.id]: '' }));
                               updateAttempt(q.id, (cur) => ({
                                 ...cur,
                                 hitRubricIds: checked
-                                  ? [...cur.hitRubricIds, rp.id]
+                                  ? [...new Set([...cur.hitRubricIds, rp.id])]
                                   : cur.hitRubricIds.filter((x) => x !== rp.id),
                               }));
                             }}
@@ -377,9 +437,10 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                       rows={3}
                       placeholder="把初答漏掉的采分环补进来，写出你的满分升格版答案……"
                       value={attempt.upgradedAnswer}
-                      onChange={(e) =>
-                        updateAttempt(q.id, (cur) => ({ ...cur, upgradedAnswer: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        if (qUpgradeWarn) setUpgradeWarn((prev) => ({ ...prev, [q.id]: '' }));
+                        updateAttempt(q.id, (cur) => ({ ...cur, upgradedAnswer: e.target.value }));
+                      }}
                     />
 
                     {upgradeCliches.map((c, cIdx) => (
@@ -388,14 +449,33 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                       </div>
                     ))}
 
+                    {qUpgradeWarn && (
+                      <div className="cliche-alert" role="alert">
+                        <strong>二次升格提示</strong>：{qUpgradeWarn}
+                      </div>
+                    )}
+
                     <div className="step-footer-row">
                       <button
                         type="button"
                         className="primary-btn"
                         disabled={!attempt.upgradedAnswer.trim()}
-                        onClick={() =>
-                          updateAttempt(q.id, (cur) => ({ ...cur, upgradeCompleted: true }))
-                        }
+                        onClick={() => {
+                          if (
+                            hasMissedRubric &&
+                            attempt.initialAnswer.trim() &&
+                            attempt.upgradedAnswer.trim() === attempt.initialAnswer.trim()
+                          ) {
+                            setUpgradeWarn((prev) => ({
+                              ...prev,
+                              [q.id]:
+                                '升格版与初答完全一致，且仍有未命中的采分缺口——请先针对上方未勾项做至少一处补写修改，再揭晓标杆对比！',
+                            }));
+                            return;
+                          }
+                          setUpgradeWarn((prev) => ({ ...prev, [q.id]: '' }));
+                          updateAttempt(q.id, (cur) => ({ ...cur, upgradeCompleted: true }));
+                        }}
                       >
                         <CheckCircle2 size={15} aria-hidden="true" />
                         <span>完成二次升格，揭晓三栏对比</span>

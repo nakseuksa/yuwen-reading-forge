@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Compass,
@@ -70,26 +70,58 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState(TIMER_SECONDS);
   const [timerRunning, setTimerRunning] = useState(false);
+  const deadlineRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!timerRunning) return;
-    const handle = window.setInterval(() => {
-      setSecondsLeft((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => window.clearInterval(handle);
+    if (!timerRunning) {
+      deadlineRef.current = null;
+      return;
+    }
+    if (deadlineRef.current === null) {
+      deadlineRef.current = Date.now() + secondsLeft * 1000;
+    }
+    const syncRemaining = () => {
+      if (deadlineRef.current === null) return;
+      const next = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      setSecondsLeft(next);
+      if (next === 0) {
+        deadlineRef.current = null;
+        setTimerRunning(false);
+      }
+    };
+    const handle = window.setInterval(syncRemaining, 250);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncRemaining();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(handle);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+    // Intentionally start/re-anchor deadline only when timerRunning toggles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerRunning]);
 
   useEffect(() => {
-    if (secondsLeft === 0 && timerRunning) setTimerRunning(false);
-  }, [secondsLeft, timerRunning]);
-
-  useEffect(() => {
-    if (scaffoldLevel !== 'L3') setTimerRunning(false);
+    if (scaffoldLevel !== 'L3') {
+      deadlineRef.current = null;
+      setTimerRunning(false);
+    }
   }, [scaffoldLevel]);
 
   const toggleTimer = () => {
-    if (!timerRunning && secondsLeft === 0) setSecondsLeft(TIMER_SECONDS);
-    setTimerRunning((r) => !r);
+    if (!timerRunning) {
+      const startSeconds = secondsLeft === 0 ? TIMER_SECONDS : secondsLeft;
+      if (secondsLeft === 0) setSecondsLeft(TIMER_SECONDS);
+      deadlineRef.current = Date.now() + startSeconds * 1000;
+      setTimerRunning(true);
+    } else {
+      if (deadlineRef.current !== null) {
+        setSecondsLeft(Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000)));
+      }
+      deadlineRef.current = null;
+      setTimerRunning(false);
+    }
   };
 
   const timeUp = secondsLeft === 0;
@@ -206,6 +238,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               className="timer-icon-btn"
               onClick={() => {
+                deadlineRef.current = null;
                 setTimerRunning(false);
                 setSecondsLeft(TIMER_SECONDS);
               }}

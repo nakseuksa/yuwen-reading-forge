@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
-const CONFIG_PATH = path.join(ROOT_DIR, 'data', 'config.json');
+const DATA_DIR = process.env.YUWEN_DATA_DIR ? path.resolve(process.env.YUWEN_DATA_DIR) : path.join(ROOT_DIR, 'data');
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 const PORT = 3783;
 const TRAP_PORT = 3793;

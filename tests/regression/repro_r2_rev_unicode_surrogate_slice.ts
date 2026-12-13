@@ -228,7 +228,7 @@ async function main() {
           passage: passageRes.value,
           marks: [],
           highlightedParaIndices: [],
-          pickingEvidenceForWord: '珍视感念',
+          pickingEvidenceLabel: '珍视感念',
           onCancelPickEvidence: () => {},
           onPickParagraphEvidence: (_paraIdx, quote) => {
             pickedQuote = quote;

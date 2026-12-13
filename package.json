@@ -6,6 +6,8 @@
   "description": "6-9年级语文阅读五步文学分析法·本地左右分屏训练工作台",
   "scripts": {
     "dev": "concurrently -k \"tsx watch server/index.ts\" \"vite\"",
+    "lint": "eslint src server",
+    "test": "node tests/run-all.mjs",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts"
   },
@@ -20,8 +22,11 @@
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
+    "@typescript-eslint/parser": "^8.75.0",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vite": "^6.2.0"

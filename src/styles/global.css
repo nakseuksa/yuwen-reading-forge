@@ -700,12 +700,17 @@ a:focus-visible,
   inline-size: 9px;
   margin-inline: -4px;
   cursor: col-resize;
+  touch-action: none;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 15;
   flex-shrink: 0;
+}
+.split-resizer:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: -1px;
 }
 
 .split-resizer::before {

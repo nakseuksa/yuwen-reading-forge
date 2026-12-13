@@ -8,14 +8,23 @@ interface ErrorBoundaryProps {
 }
 
 interface ErrorBoundaryState {
+  hasError: boolean;
   error: Error | null;
 }
 
-export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null };
+function toErrorObject(raw: unknown): Error {
+  if (raw instanceof Error) return raw;
+  if (raw === null || raw === undefined || raw === '') {
+    return new Error('界面发生未知渲染错误');
+  }
+  return new Error(String(raw));
+}
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { error };
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return { hasError: true, error: toErrorObject(error) };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -23,15 +32,17 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {
-    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ error: null });
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
     }
   }
 
-  reset = () => this.setState({ error: null });
+  reset = () => this.setState({ hasError: false, error: null });
 
   render() {
-    if (this.state.error) return this.props.fallback(this.state.error, this.reset);
+    if (this.state.hasError && this.state.error) {
+      return this.props.fallback(this.state.error, this.reset);
+    }
     return this.props.children;
   }
 }

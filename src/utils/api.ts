@@ -9,6 +9,16 @@ import type {
 
 export { createEmptySession, createDefaultAttempt } from './schema';
 
+export class SessionConflictError extends Error {
+  readonly status = 409;
+  readonly serverSession: SessionRecord;
+  constructor(message: string, serverSession: SessionRecord) {
+    super(message);
+    this.name = 'SessionConflictError';
+    this.serverSession = serverSession;
+  }
+}
+
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   let resp: Response;
   try {
@@ -21,11 +31,19 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
   if (!resp.ok) {
     let errMsg = `请求失败 (${resp.status})`;
+    let errObj: { error?: string; code?: string; serverSession?: SessionRecord } | null = null;
     try {
-      const errObj = (await resp.json()) as { error?: string };
-      if (errObj.error) errMsg = errObj.error;
+      errObj = (await resp.json()) as {
+        error?: string;
+        code?: string;
+        serverSession?: SessionRecord;
+      };
+      if (errObj?.error) errMsg = errObj.error;
     } catch {
       // ignore json parse failure
+    }
+    if (resp.status === 409 && errObj?.serverSession) {
+      throw new SessionConflictError(errMsg, errObj.serverSession);
     }
     throw new Error(errMsg);
   }
@@ -58,12 +76,28 @@ export const api = {
       method: 'DELETE',
     }),
   /** keepalive lets the request survive page unload (used when flushing on tab close). */
-  saveSession: (session: SessionRecord, opts: { keepalive?: boolean } = {}) =>
-    requestJson<SessionRecord>(`/api/sessions/${encodeURIComponent(session.passageId)}`, {
+  saveSession: (
+    session: SessionRecord,
+    opts: {
+      keepalive?: boolean;
+      clientId?: string;
+      baseRev?: number;
+      forceOverwrite?: boolean;
+    } = {}
+  ) => {
+    const headers: Record<string, string> = {};
+    if (opts.clientId) headers['X-Client-Id'] = opts.clientId;
+    if (typeof opts.baseRev === 'number' && Number.isInteger(opts.baseRev) && opts.baseRev >= 0) {
+      headers['X-Base-Rev'] = String(opts.baseRev);
+    }
+    if (opts.forceOverwrite) headers['X-Force-Overwrite'] = '1';
+    return requestJson<SessionRecord>(`/api/sessions/${encodeURIComponent(session.passageId)}`, {
       method: 'PUT',
+      headers,
       body: JSON.stringify(session),
       keepalive: opts.keepalive,
-    }),
+    });
+  },
   aiParsePassage: (payload: {
     title: string;
     author?: string;

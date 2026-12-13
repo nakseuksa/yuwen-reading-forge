@@ -9,6 +9,7 @@ import {
   GENRE_LIGHTS,
   GRADE_LEVELS,
   applyConfigPatch,
+  cleanIdChars,
   normalizeConfig,
   normalizeDiagnosis,
   normalizePassage,
@@ -16,13 +17,16 @@ import {
   normalizeSession,
   normalizeTheme,
   safeSliceUtf16,
+  sanitizeId,
   validateAiBaseUrl,
 } from '../src/utils/schema.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
+const DATA_DIR = process.env.YUWEN_DATA_DIR
+  ? path.resolve(process.env.YUWEN_DATA_DIR)
+  : path.join(ROOT_DIR, 'data');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 const DIRS = {
@@ -75,7 +79,12 @@ const fileLockKey = (p: string) => (process.platform === 'win32' ? path.resolve(
 async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf-8');
+  try {
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf-8');
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+    throw err;
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       await fs.rename(tmp, filePath);
@@ -84,7 +93,7 @@ async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
       const code = (err as NodeJS.ErrnoException).code;
       const retryable = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
       if (!retryable || attempt >= 6) {
-        await fs.rm(tmp, { force: true });
+        await fs.rm(tmp, { force: true }).catch(() => undefined);
         throw err;
       }
       await sleep(40 * (attempt + 1)); // Windows: file briefly locked by AV / indexer
@@ -120,25 +129,6 @@ async function fileExists(p: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
-
-/** Pure deterministic character sanitization (returns '' when no valid id characters remain). */
-function cleanIdChars(raw: unknown, maxLen = 80): string {
-  const cleaned = String(raw ?? '')
-    .normalize('NFC')
-    .replace(/[^\p{L}\p{N}_-]/gu, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '');
-  const s = safeSliceUtf16(cleaned, maxLen).replace(/-+$/g, '');
-  if (!s) return '';
-  return WINDOWS_RESERVED.test(s) ? `_${s}` : s;
-}
-
-/** Safe file-name id. Keeps CJK / unicode letters so Chinese ids no longer collapse into "---". */
-function sanitizeId(raw: unknown, fallbackPrefix = 'item', maxLen = 80): string {
-  return cleanIdChars(raw, maxLen) || `${fallbackPrefix}-${Date.now().toString(36)}`;
 }
 
 function uniqueIn(base: string, used: Set<string>): string {
@@ -216,11 +206,57 @@ const PASSAGE_CONFLICT_PREFIX_MAX = 64;
 const PASSAGE_LOAD_MAX = 120;
 const SESSION_FILE_MAX = 136; // 'session-' (8 chars) + 120 <= 136
 
-/** Scans data/passages, validates every pack, and assigns unique, file-system-safe ids (deterministic). */
+/** Reads session files to map persisted passageFile -> set of lowercased passageIds bound to that file. */
+async function readSessionFileBindings(): Promise<Map<string, Set<string>>> {
+  const map = new Map<string, Set<string>>();
+  for (const file of await listJsonFiles(DIRS.sessions)) {
+    try {
+      const raw = (await readJsonOptional(path.join(DIRS.sessions, file))) as
+        | { passageId?: unknown; passageFile?: unknown }
+        | undefined;
+      if (
+        raw &&
+        typeof raw.passageId === 'string' &&
+        raw.passageId.trim() &&
+        typeof raw.passageFile === 'string' &&
+        raw.passageFile.trim()
+      ) {
+        const key = raw.passageFile.trim().toLowerCase();
+        const set = map.get(key) ?? new Set<string>();
+        set.add(idKey(raw.passageId.trim()));
+        map.set(key, set);
+      }
+    } catch {
+      // ignore corrupt session files while building binding hints
+    }
+  }
+  return map;
+}
+
+/**
+ * Scans data/passages, validates every pack, and assigns stable, unique, file-system-safe ids.
+ * Two-phase deterministic allocation prevents an externally dropped file (e.g. a-new-pack.json)
+ * from hijacking the id (and session progress) of an existing seed or canonical passage file.
+ */
 async function loadPassageIndex(warnings: string[] = []): Promise<PassageEntry[]> {
-  const used = new Set<string>();
-  const out: PassageEntry[] = [];
-  for (const file of await listJsonFiles(DIRS.passages)) {
+  interface Candidate {
+    order: number;
+    file: string;
+    base: string;
+    cleanedBase: string;
+    desiredId: string;
+    pack: PassagePack;
+    priority: number;
+  }
+
+  const [files, sessionFileBindings] = await Promise.all([
+    listJsonFiles(DIRS.passages),
+    readSessionFileBindings(),
+  ]);
+
+  const candidates: Candidate[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
     const base = file.replace(/\.json$/i, '');
     let raw: unknown;
     try {
@@ -238,21 +274,55 @@ async function loadPassageIndex(warnings: string[] = []): Promise<PassageEntry[]
     warnings.push(...result.warnings);
     const cleanedId = cleanIdChars(result.value.id, PASSAGE_LOAD_MAX);
     const cleanedBase = cleanIdChars(base, PASSAGE_LOAD_MAX);
-    let id =
+    const desiredId =
       cleanedId ||
       cleanedBase ||
       `passage-${createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
+
+    const boundIds = sessionFileBindings.get(file.toLowerCase());
+    const matchesFilename = Boolean(cleanedBase) && idKey(cleanedBase) === idKey(desiredId);
+    const matchesBoundSession = Boolean(boundIds?.has(idKey(desiredId)));
+    // Priority: 0 = built-in seed, 1 = canonical filename === id, 2 = bound by existing session, 3 = others
+    const priority = result.value.isSeed
+      ? 0
+      : matchesFilename
+        ? 1
+        : matchesBoundSession
+          ? 2
+          : 3;
+
+    candidates.push({
+      order: i,
+      file,
+      base,
+      cleanedBase,
+      desiredId,
+      pack: result.value,
+      priority,
+    });
+  }
+
+  // Allocate IDs in priority order (deterministic tie-break by filename order)
+  const sortedForAlloc = [...candidates].sort((a, b) => a.priority - b.priority || a.order - b.order);
+  const used = new Set<string>();
+  const resolvedByOrder = new Map<number, PassageEntry>();
+
+  for (const cand of sortedForAlloc) {
+    let id = cand.desiredId;
     if (used.has(idKey(id))) {
-      const altBase = cleanedBase || `file-${createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
+      const altBase =
+        cand.cleanedBase || `file-${createHash('sha1').update(cand.base).digest('hex').slice(0, 8)}`;
       const maxIdPrefix = Math.max(16, PASSAGE_LOAD_MAX - altBase.length - 1);
       const idPrefix = safeSliceUtf16(id, maxIdPrefix).replace(/-+$/, '') || 'passage';
       const alt = uniqueIn(cleanIdChars(`${idPrefix}-${altBase}`, PASSAGE_LOAD_MAX) || altBase, used);
-      warnings.push(`题包 ${file} 的 ID「${id}」与其他题包重复，本次以「${alt}」载入`);
+      warnings.push(`题包 ${cand.file} 的 ID「${id}」与已有题包重复，为保护原有学习进度，本次以「${alt}」载入`);
       id = alt;
     }
     used.add(idKey(id));
-    out.push({ pack: { ...result.value, id }, file });
+    resolvedByOrder.set(cand.order, { pack: { ...cand.pack, id }, file: cand.file });
   }
+
+  const out = candidates.map((c) => resolvedByOrder.get(c.order)!);
   passageCache = out;
   return out;
 }
@@ -647,9 +717,18 @@ app.put(
     const passageId = req.params.passageId;
     const normalized = normalizeSession(req.body, passageId);
     if (!normalized) throw new HttpError(400, '会话数据格式错误');
-    const session = await withLock('passages', async () => {
+
+    const rawClientId = req.header('x-client-id');
+    const clientId = typeof rawClientId === 'string' ? rawClientId.trim().slice(0, 80) : '';
+    const rawBaseRev = req.header('x-base-rev');
+    const hasBaseRev = typeof rawBaseRev === 'string' && /^\d+$/.test(rawBaseRev.trim());
+    const baseRev = hasBaseRev ? Number(rawBaseRev.trim()) : -1;
+    const forceOverwrite = req.header('x-force-overwrite') === '1';
+
+    const outcome = await withLock('passages', async () => {
       const index = passageCache ?? (await loadPassageIndex());
-      if (!index.some((e) => e.pack.id === passageId)) {
+      const entry = index.find((e) => e.pack.id === passageId);
+      if (!entry) {
         throw new HttpError(404, '篇目不存在（可能已被删除），本次进度未保存');
       }
       const file = sessionFileFor(passageId);
@@ -669,22 +748,88 @@ app.put(
           typeof normalized.rev === 'number' && Number.isInteger(normalized.rev) && normalized.rev >= 0
             ? normalized.rev
             : 0;
-        if (existing && existingRev > 0 && incomingRev < existingRev) {
-          return existing;
+        const sameTab = Boolean(clientId && existing?.lastClientId && existing.lastClientId === clientId);
+
+        if (!forceOverwrite && existing && existingRev > 0) {
+          if (hasBaseRev) {
+            if (existingRev > baseRev) {
+              if (sameTab) {
+                // Out-of-order delayed save from the SAME tab (e.g. keepalive flush vs chained save)
+                if (incomingRev < existingRev) {
+                  return { conflict: false as const, session: existing };
+                }
+              } else {
+                // Another tab/client advanced this session since this tab last confirmed it
+                return { conflict: true as const, serverSession: existing };
+              }
+            } else if (incomingRev < existingRev) {
+              if (sameTab) {
+                return { conflict: false as const, session: existing };
+              }
+              return { conflict: true as const, serverSession: existing };
+            }
+          } else if (incomingRev < existingRev) {
+            // Backwards-compatible monotonic rev guard for callers without X-Base-Rev
+            return { conflict: false as const, session: existing };
+          }
         }
+
+        const nextRev = forceOverwrite ? Math.max(incomingRev, existingRev + 1) : incomingRev;
         const nextSession: SessionRecord = {
           ...normalized,
           id: `session-${passageId}`,
-          rev: incomingRev,
+          passageFile: entry.file,
+          rev: nextRev,
+          ...(clientId ? { lastClientId: clientId } : {}),
           updatedAt: new Date().toISOString(),
         };
         await writeJsonAtomic(file, nextSession);
-        return nextSession;
+        return { conflict: false as const, session: nextSession };
       });
     });
-    res.json(session);
+
+    if (outcome.conflict) {
+      res.status(409).json({
+        error: '本篇学习进度已在其他窗口或标签页被修改，请选择以其他窗口为准或覆盖保存',
+        code: 'SESSION_CONFLICT',
+        serverSession: outcome.serverSession,
+      });
+      return;
+    }
+    res.json(outcome.session);
   })
 );
+
+const FALLBACK_UMBRELLA_CATALOG =
+  '  U1(欣喜·期盼·豪迈), U2(感动·爱敬·悲悯), U3(悲伤·失落·愧悔), U4(怀念·眷恋·孤寂), U5(焦虑·纠结·惊惧), U6(惊叹·震撼·敬畏), U7(反感·愤怒·讽刺), U8(宁静·闲适·旷达)';
+
+async function loadUmbrellaCatalogForPrompt(): Promise<string> {
+  try {
+    const raw = await readJsonOptional(path.join(DIRS.dictionaries, 'emotions_8umbrellas.json'));
+    if (!Array.isArray(raw)) return FALLBACK_UMBRELLA_CATALOG;
+    const lines = raw
+      .filter((u): u is Record<string, unknown> => typeof u === 'object' && u !== null)
+      .map((u) => {
+        const id = typeof u.id === 'string' ? u.id.trim() : '';
+        const name = typeof u.name === 'string' ? u.name.replace(/^伞\d+｜/, '').trim() : '';
+        const subs = Array.isArray(u.subEmotions)
+          ? u.subEmotions
+              .filter(
+                (s): s is { word: string } =>
+                  typeof s === 'object' && s !== null && typeof (s as { word?: unknown }).word === 'string'
+              )
+              .map((s) => s.word.trim())
+              .filter(Boolean)
+          : [];
+        if (!id || !name) return '';
+        return subs.length > 0 ? `  ${id}(${name})：${subs.join('、')}` : `  ${id}(${name})`;
+      })
+      .filter(Boolean);
+    return lines.length > 0 ? lines.join('\n') : FALLBACK_UMBRELLA_CATALOG;
+  } catch {
+    return FALLBACK_UMBRELLA_CATALOG;
+  }
+}
 
 app.post(
   '/api/ai/parse-passage',
@@ -703,17 +848,7 @@ app.post(
       throw new HttpError(400, '请粘贴阅读原文内容');
     }
 
-    const emotionsDict = (await readJsonOptional(
-      path.join(DIRS.dictionaries, 'emotions_8umbrellas.json')
-    )) as EmotionUmbrella[] | undefined;
-    const umbrellaCatalogText = Array.isArray(emotionsDict)
-      ? emotionsDict
-          .map(
-            (u) =>
-              `  ${u.id}(${u.name.replace(/^伞\d+｜/, '')})：${u.subEmotions.map((s) => s.word).join('、')}`
-          )
-          .join('\n')
-      : '  U1(欣喜·期盼·豪迈), U2(感动·爱敬·悲悯), U3(悲伤·失落·愧悔), U4(怀念·眷恋·孤寂), U5(焦虑·纠结·惊惧), U6(惊叹·震撼·敬畏), U7(反感·愤怒·讽刺), U8(宁静·闲适·旷达)';
+    const umbrellaCatalogText = await loadUmbrellaCatalogForPrompt();
 
     const systemPrompt = `你是国内顶尖初中语文教研员与“文学批评五步法”本土化专家。
 请将用户提供的阅读原文与考题，严格解析为符合以下 TypeScript 接口的纯 JSON 对象（不要输出任何解释文字，只输出合法 JSON）：

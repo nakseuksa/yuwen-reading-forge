@@ -277,9 +277,13 @@ export function synthesizeStep4Anchor(
   );
 }
 
-/** Keeps legacy derived fields (`step4SelectedEmotions`, `step3SelectedUmbrellaIds`) aligned with `step4Claims`. */
-export function syncStep4DerivedFields(session: SessionRecord): SessionRecord {
+/** Keeps legacy derived fields (`step4SelectedEmotions`, `step3SelectedUmbrellaIds`) and Step 5 linked emotions aligned with `step4Claims`. */
+export function syncStep4DerivedFields(
+  session: SessionRecord,
+  opts: { isPoetry?: boolean; renamedWord?: { from: string; to: string } } = {}
+): SessionRecord {
   const ready = session.step4Claims.filter((c) => c.word.trim());
+  const validWords = new Set(ready.map((c) => c.word.trim()));
   const step4SelectedEmotions: SelectedSubEmotion[] = ready.map((c) => ({
     word: c.word.trim(),
     umbrellaId: c.umbrellaId,
@@ -293,11 +297,37 @@ export function syncStep4DerivedFields(session: SessionRecord): SessionRecord {
   const nextDraft = session.step4AnchorEdited
     ? session.step4CompositeDraft
     : synthesizeStep4Anchor(session.step4Pattern, session.step4Claims);
+
+  const renameFrom = opts.renamedWord?.from.trim() || '';
+  const renameTo = opts.renamedWord?.to.trim() || '';
+  let probesChanged = false;
+  const nextStep5Probes = session.step5Probes.map((probe) => {
+    const prevLinked = probe.linkedEmotionWords ?? [];
+    if (prevLinked.length === 0) return probe;
+    const mapped = prevLinked
+      .map((w) => (renameFrom && w === renameFrom ? renameTo : w))
+      .filter((w) => Boolean(w) && validWords.has(w));
+    const deduped = [...new Set(mapped)];
+    const same =
+      deduped.length === prevLinked.length && deduped.every((w, i) => w === prevLinked[i]);
+    if (same) return probe;
+    probesChanged = true;
+    const updated: Step5ProbeRecord = {
+      ...probe,
+      linkedEmotionWords: deduped,
+    };
+    if (!updated.examDraftEdited) {
+      updated.examDraft = synthesizeStep5Draft(updated, Boolean(opts.isPoetry));
+    }
+    return updated;
+  });
+
   return {
     ...session,
     step3SelectedUmbrellaIds,
     step4SelectedEmotions,
     step4CompositeDraft: nextDraft,
+    ...(probesChanged ? { step5Probes: nextStep5Probes } : {}),
   };
 }
 
@@ -425,6 +455,25 @@ let uidCounter = 0;
 export function makeUid(prefix: string): string {
   uidCounter = (uidCounter + 1) % 1_000_000;
   return `${prefix}-${Date.now().toString(36)}-${uidCounter.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const WINDOWS_RESERVED_ID = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/** Pure deterministic file-name / id character sanitization (returns '' when no valid chars remain). */
+export function cleanIdChars(raw: unknown, maxLen = 80): string {
+  const cleaned = String(raw ?? '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}_-]/gu, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const s = safeSliceUtf16(cleaned, maxLen).replace(/-+$/g, '');
+  if (!s) return '';
+  return WINDOWS_RESERVED_ID.test(s) ? `_${s}` : s;
+}
+
+/** Safe file-name id. Keeps CJK / unicode letters so Chinese ids no longer collapse into "---". */
+export function sanitizeId(raw: unknown, fallbackPrefix = 'item', maxLen = 80): string {
+  return cleanIdChars(raw, maxLen) || `${fallbackPrefix}-${Date.now().toString(36)}`;
 }
 
 export function defaultGenreLabel(light: GenreLight): string {
@@ -806,10 +855,15 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
     }
   }
 
+  const passageFile = str(raw.passageFile).trim();
+  const lastClientId = str(raw.lastClientId).trim();
+
   return {
     ...base,
+    ...(passageFile ? { passageFile } : {}),
     updatedAt: str(raw.updatedAt) || base.updatedAt,
     rev: nonNegInt(raw.rev, 0),
+    ...(lastClientId ? { lastClientId } : {}),
     marks,
     examQuickAnchor: str(raw.examQuickAnchor),
     examQuickWords: str(raw.examQuickWords),

@@ -225,9 +225,13 @@ export interface QuestionAttempt {
 export interface SessionRecord {
   id: string;
   passageId: string;
+  /** File name in data/passages/ bound to this session (guards against external ID collision). */
+  passageFile?: string;
   updatedAt: string;
   /** Monotonic per-client revision number used by the server to reject stale out-of-order saves. */
   rev?: number;
+  /** Identifier of the browser tab that last persisted this session (for cross-tab conflict detection). */
+  lastClientId?: string;
   marks: TextAnnotationMark[];
   examQuickAnchor: string;
   examQuickWords?: string;

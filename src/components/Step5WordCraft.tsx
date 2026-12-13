@@ -61,16 +61,19 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
   const isPoetry = passage.genreLight === 'green-poetry';
   const [newWord, setNewWord] = useState('');
   const [newParaIndex, setNewParaIndex] = useState<number>(0);
-  const [expandedProbeId, setExpandedProbeId] = useState<string>(
-    () => session.step5Probes[0]?.id ?? ''
+  const [expandedProbeId, setExpandedProbeId] = useState<string | null>(
+    () => session.step5Probes[0]?.id ?? null
   );
   // L2: reveal spoiler-free candidate chips one by one on demand
   const [l2ClueCount, setL2ClueCount] = useState(0);
 
   const probes = session.step5Probes;
-  const effectiveExpandedId = probes.some((p) => p.id === expandedProbeId)
-    ? expandedProbeId
-    : (probes[0]?.id ?? '');
+  const effectiveExpandedId =
+    expandedProbeId === null
+      ? null
+      : probes.some((p) => p.id === expandedProbeId)
+        ? expandedProbeId
+        : (probes[0]?.id ?? null);
 
   const step4EmotionWords = useMemo(
     () =>
@@ -161,12 +164,55 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
   };
 
   const handleChangeLens = (probe: Step5ProbeRecord, nextLens: WordLens) => {
+    if (probe.lens === nextLens) return;
     const meta = WORD_LENS_META[nextLens];
     updateProbe(probe.id, {
       lens: nextLens,
-      lever: probe.lever ?? meta.defaultLever,
       shellTag: meta.shells[0],
     });
+  };
+
+  const handleChangeOutputMode = (probe: Step5ProbeRecord, nextMode: Step5OutputMode) => {
+    const currentMode: Step5OutputMode = probe.outputMode ?? 'appreciation';
+    if (currentMode === nextMode) return;
+    if (
+      probe.examDraftEdited &&
+      probe.examDraft?.trim() &&
+      !window.confirm('切换考场输出模板将覆盖你手动修改过的草稿，确定切换吗？')
+    ) {
+      return;
+    }
+    updateProbe(
+      probe.id,
+      { outputMode: nextMode, examDraftEdited: false },
+      { resynthesize: true }
+    );
+  };
+
+  const handleResynthesizeDraft = (probe: Step5ProbeRecord) => {
+    const synthesized = synthesizeStep5Draft(probe, isPoetry);
+    if (
+      probe.examDraftEdited &&
+      probe.examDraft?.trim() &&
+      probe.examDraft.trim() !== synthesized.trim() &&
+      !window.confirm('当前考场草稿已手动修改，确定重新生成并覆盖吗？')
+    ) {
+      return;
+    }
+    updateProbe(probe.id, { examDraftEdited: false }, { resynthesize: true });
+  };
+
+  const handleDeleteProbeClick = (probe: Step5ProbeRecord) => {
+    const hasContent = Boolean(
+      probe.note.trim() || probe.examDraft?.trim() || probe.swapCandidate?.trim()
+    );
+    if (hasContent) {
+      const markSuffix = probe.sourceMarkId ? '，并同步移除左屏对应的 ★ 标注' : '';
+      if (!window.confirm(`确定删除抠词卡「${probe.word}」吗？已填写的抠词笔记与草稿将被删除${markSuffix}。`)) {
+        return;
+      }
+    }
+    onRemoveProbe(probe.id);
   };
 
   const toggleLinkedEmotion = (probe: Step5ProbeRecord, emotionWord: string) => {
@@ -283,7 +329,10 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
           placeholder="也可在左屏划词点 ★，或在此输入待抠词/细节短句……"
           value={newWord}
           onChange={(e) => setNewWord(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleManualAdd()}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') handleManualAdd();
+          }}
         />
         <select
           className="field-input compact-input"
@@ -329,6 +378,9 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
             const noteCliches = detectAnswerCliches(probe.note);
             const draftCliches = probe.examDraft ? detectAnswerCliches(probe.examDraft) : [];
             const linkedEmotions = probe.linkedEmotionWords ?? [];
+            const staleLinkedEmotions = linkedEmotions.filter(
+              (w) => !step4EmotionWords.includes(w)
+            );
 
             return (
               <div
@@ -342,7 +394,7 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                     className="claim-card-toggle"
                     aria-expanded={isExpanded}
                     onClick={() =>
-                      setExpandedProbeId(isExpanded && probes.length > 1 ? '' : probe.id)
+                      setExpandedProbeId(isExpanded ? null : probe.id)
                     }
                   >
                     {isExpanded ? (
@@ -383,7 +435,7 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                       type="button"
                       className="secondary-btn compact-btn danger-text"
                       aria-label={`删除抠词 ${probe.word}`}
-                      onClick={() => onRemoveProbe(probe.id)}
+                      onClick={() => handleDeleteProbeClick(probe)}
                     >
                       <Trash2 size={13} aria-hidden="true" />
                     </button>
@@ -504,7 +556,7 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                           挂钩第 4 步情感锚点（验证非盲目过度抠词）
                         </span>
                       </div>
-                      {step4EmotionWords.length > 0 ? (
+                      {step4EmotionWords.length > 0 || staleLinkedEmotions.length > 0 ? (
                         <div className="capsule-wrap">
                           {step4EmotionWords.map((ew) => {
                             const linked = linkedEmotions.includes(ew);
@@ -521,6 +573,18 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                               </button>
                             );
                           })}
+                          {staleLinkedEmotions.map((sw) => (
+                            <button
+                              key={`stale-${sw}`}
+                              type="button"
+                              className="emotion-capsule selected"
+                              aria-pressed={true}
+                              title="该词在第 4 步中已被修改或移除，点击取消挂钩"
+                              onClick={() => toggleLinkedEmotion(probe, sw)}
+                            >
+                              × {sw}（已失效）
+                            </button>
+                          ))}
                         </div>
                       ) : (
                         <div className="muted-note">
@@ -530,7 +594,7 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                     </div>
 
                     {/* Micro-step ④: Dual-Track Exam Output (Direct Appreciation vs Delete/Swap) */}
-                    {probe.note.trim() && (
+                    {(probe.note.trim() || probe.examDraft?.trim()) && (
                       <div className="claim-micro-step">
                         <div className="claim-micro-head">
                           <span className="claim-step-num">④</span>
@@ -540,13 +604,7 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                               type="button"
                               className={`plain-word-chip ${outputMode === 'appreciation' ? 'selected' : ''}`}
                               aria-pressed={outputMode === 'appreciation'}
-                              onClick={() =>
-                                updateProbe(
-                                  probe.id,
-                                  { outputMode: 'appreciation', examDraftEdited: false },
-                                  { resynthesize: true }
-                                )
-                              }
+                              onClick={() => handleChangeOutputMode(probe, 'appreciation')}
                             >
                               常规赏析（正面直陈）
                             </button>
@@ -554,26 +612,14 @@ export const Step5WordCraft: React.FC<Step5WordCraftProps> = ({
                               type="button"
                               className={`plain-word-chip ${outputMode === 'delete-swap' ? 'selected' : ''}`}
                               aria-pressed={outputMode === 'delete-swap'}
-                              onClick={() =>
-                                updateProbe(
-                                  probe.id,
-                                  { outputMode: 'delete-swap', examDraftEdited: false },
-                                  { resynthesize: true }
-                                )
-                              }
+                              onClick={() => handleChangeOutputMode(probe, 'delete-swap')}
                             >
                               能否删换题（正反闭环）
                             </button>
                             <button
                               type="button"
                               className="secondary-btn compact-btn"
-                              onClick={() =>
-                                updateProbe(
-                                  probe.id,
-                                  { examDraftEdited: false },
-                                  { resynthesize: true }
-                                )
-                              }
+                              onClick={() => handleResynthesizeDraft(probe)}
                             >
                               <RefreshCw size={11} aria-hidden="true" />
                               <span>重生成</span>

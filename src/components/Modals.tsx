@@ -16,6 +16,7 @@ import {
   PATTERN_META,
   WORD_LENSES,
   WORD_LENS_META,
+  cleanIdChars,
   defaultGenreLabel,
   getUrlOrigin,
   ownGet,
@@ -36,19 +37,31 @@ function toColorInputValue(value: string): string {
 interface ModalDialogProps {
   title: string;
   compact?: boolean;
+  confirmBeforeClose?: () => boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
 
-const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, children }) => {
+const ModalDialog: React.FC<ModalDialogProps> = ({
+  title,
+  compact,
+  confirmBeforeClose,
+  onClose,
+  children,
+}) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const confirmRef = useRef(confirmBeforeClose);
+  confirmRef.current = confirmBeforeClose;
+  const hasGuard = Boolean(confirmBeforeClose);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    const prevActive =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     if (typeof dialog.showModal === 'function') {
       if (!dialog.open) dialog.showModal();
@@ -56,15 +69,23 @@ const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, chil
       dialog.setAttribute('open', '');
     }
 
+    const handleCancel = (e: Event) => {
+      if (confirmRef.current && !confirmRef.current()) {
+        e.preventDefault();
+      }
+    };
+
     const handleClose = () => {
       // Ignore stale queued 'close' events fired after React StrictMode re-opens the same <dialog>.
       if (!dialog.open) onCloseRef.current();
     };
+    dialog.addEventListener('cancel', handleCancel);
     dialog.addEventListener('close', handleClose);
 
-    // Fallback light-dismiss when native closedby="any" is unsupported (e.g. Safari)
+    // Handle light-dismiss on backdrop click consistently across browsers and with dirty-form guards.
     const supportsClosedBy =
       typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+    const usePointerBackdropDismiss = !supportsClosedBy || hasGuard;
     let pressedOutside = false;
     const isOutside = (e: PointerEvent) => {
       const r = dialog.getBoundingClientRect();
@@ -75,30 +96,43 @@ const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, chil
     };
     const onPointerUp = (e: PointerEvent) => {
       if (pressedOutside && isOutside(e)) {
+        if (confirmRef.current && !confirmRef.current()) {
+          pressedOutside = false;
+          return;
+        }
         if (typeof dialog.close === 'function') dialog.close();
         else onCloseRef.current();
       }
       pressedOutside = false;
     };
 
-    if (!supportsClosedBy) {
+    if (usePointerBackdropDismiss) {
       dialog.addEventListener('pointerdown', onPointerDown);
       dialog.addEventListener('pointerup', onPointerUp);
     }
 
     return () => {
+      dialog.removeEventListener('cancel', handleCancel);
       dialog.removeEventListener('close', handleClose);
-      if (!supportsClosedBy) {
+      if (usePointerBackdropDismiss) {
         dialog.removeEventListener('pointerdown', onPointerDown);
         dialog.removeEventListener('pointerup', onPointerUp);
       }
       if (dialog.open && typeof dialog.close === 'function') {
         dialog.close();
       }
+      if (
+        prevActive &&
+        prevActive.isConnected &&
+        (document.activeElement === document.body || !document.activeElement)
+      ) {
+        prevActive.focus();
+      }
     };
-  }, []);
+  }, [hasGuard]);
 
   const requestClose = () => {
+    if (confirmRef.current && !confirmRef.current()) return;
     const dialog = dialogRef.current;
     if (dialog && dialog.open && typeof dialog.close === 'function') {
       dialog.close();
@@ -112,7 +146,7 @@ const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, chil
       ref={dialogRef}
       className={`modal-dialog ${compact ? 'modal-compact' : ''}`}
       aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: hasGuard ? 'closerequest' : 'any' } as Record<string, string>)}
     >
       <div className="modal-header">
         <h1 id={titleId} className="modal-title">
@@ -143,6 +177,7 @@ interface LibraryModalProps {
   onPassageDeleteStart?: (id: string) => void;
   onPassageDeleteFailed?: (id: string) => void;
   onPassageDeleted: (id: string) => void;
+  onNotify?: (text: string, kind?: 'error' | 'info') => void;
   onClose: () => void;
 }
 
@@ -155,6 +190,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   onPassageDeleteStart,
   onPassageDeleteFailed,
   onPassageDeleted,
+  onNotify,
   onClose,
 }) => {
   const [tab, setTab] = useState<'list' | 'ai-import' | 'json-import'>('list');
@@ -167,10 +203,38 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   const [jsonInput, setJsonInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const hasUnsavedImportDraft = Boolean(
+    title.trim() || author.trim() || rawText.trim() || rawQuestions.trim() || jsonInput.trim()
+  );
+
+  const confirmCloseLibrary = () => {
+    if (loading) {
+      return window.confirm('正在处理导题请求，关闭窗口后请求会在后台继续并弹出结果通知。确定关闭吗？');
+    }
+    if (hasUnsavedImportDraft) {
+      return window.confirm('当前填写的导题内容尚未入库，关闭窗口将清空已输入文本。确定关闭吗？');
+    }
+    return true;
+  };
 
   const finishImport = (saved: PassagePack, requestedId?: string) => {
     onPassageAdded(saved);
+    if (!mountedRef.current) {
+      const renameNote =
+        requestedId && requestedId !== saved.id ? `（ID 已另存为 ${saved.id}）` : '';
+      onNotify?.(`新篇《${saved.title}》已导入题库${renameNote}，可在「题库书架」中打开`, 'info');
+      return;
+    }
     onSelectPassage(saved.id);
     if (requestedId && requestedId !== saved.id) {
       window.alert(`题包 ID「${requestedId}」已存在或不合法，已另存为「${saved.id}」，原有题包未被覆盖。`);
@@ -179,8 +243,9 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   };
 
   const handleDelete = async (p: PassagePack) => {
+    if (deletingIds.has(p.id)) return;
     if (!window.confirm(`确定删除《${p.title}》吗？该篇的学习进度也会一并删除，且不可恢复。`)) return;
-    setDeletingId(p.id);
+    setDeletingIds((prev) => new Set(prev).add(p.id));
     setError('');
     onPassageDeleteStart?.(p.id);
     try {
@@ -188,9 +253,17 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
       onPassageDeleted(p.id);
     } catch (err) {
       onPassageDeleteFailed?.(p.id);
-      setError(`删除失败：${errorMessage(err)}`);
+      const msg = `删除《${p.title}》失败：${errorMessage(err)}`;
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(msg, 'error');
     } finally {
-      setDeletingId(null);
+      if (mountedRef.current) {
+        setDeletingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(p.id);
+          return next;
+        });
+      }
     }
   };
 
@@ -212,9 +285,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
       });
       finishImport(created);
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(`AI 导题失败：${msg}`, 'error');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -236,9 +311,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
           : undefined;
       finishImport(saved, requestedId);
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(`JSON 题包导入失败：${msg}`, 'error');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -304,9 +381,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
       const saved = await api.savePassage(pack);
       finishImport(saved);
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(`离线建题失败：${msg}`, 'error');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -316,7 +395,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   };
 
   return (
-    <ModalDialog title="阅读题库书架与导题台" onClose={onClose}>
+    <ModalDialog
+      title="阅读题库书架与导题台"
+      confirmBeforeClose={loading || hasUnsavedImportDraft ? confirmCloseLibrary : undefined}
+      onClose={onClose}
+    >
       <div className="seg-group seg-group-light" role="tablist" aria-label="题库操作切换" style={{ justifySelf: 'start' }}>
         <button
           type="button"
@@ -363,11 +446,14 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                 ? Object.values(sess.questionAttempts).filter((a) => a.upgradeCompleted).length
                 : 0;
               const isCurrent = p.id === activePassageId;
+              const isDeleting = deletingIds.has(p.id);
               return (
                 <div
                   key={p.id}
                   className={`catalog-row ${isCurrent ? 'is-active' : ''}`}
+                  style={isDeleting ? { opacity: 0.55, pointerEvents: 'none' } : undefined}
                   onClick={() => {
+                    if (isDeleting) return;
                     onSelectPassage(p.id);
                     onClose();
                   }}
@@ -383,20 +469,22 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                     <button
                       type="button"
                       className={isCurrent ? 'secondary-btn' : 'primary-btn'}
+                      disabled={isDeleting}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (isDeleting) return;
                         onSelectPassage(p.id);
                         onClose();
                       }}
                     >
                       {isCurrent && <Check size={14} aria-hidden="true" />}
-                      <span>{isCurrent ? '当前正在精练' : '进入精练'}</span>
+                      <span>{isDeleting ? '删除中…' : isCurrent ? '当前正在精练' : '进入精练'}</span>
                     </button>
                     {!p.isSeed && (
                       <button
                         type="button"
                         className="secondary-btn danger-text"
-                        disabled={deletingId === p.id}
+                        disabled={isDeleting}
                         onClick={(e) => {
                           e.stopPropagation();
                           void handleDelete(p);
@@ -760,6 +848,7 @@ interface ThemeStudioModalProps {
   activeTheme: ThemeConfig;
   onThemeSaved: (theme: ThemeConfig) => void;
   onThemeDeleted: (id: string) => void;
+  onNotify?: (text: string, kind?: 'error' | 'info') => void;
   onClose: () => void;
 }
 
@@ -768,6 +857,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
   activeTheme,
   onThemeSaved,
   onThemeDeleted,
+  onNotify,
   onClose,
 }) => {
   const [draft, setDraft] = useState<ThemeConfig>(() =>
@@ -780,8 +870,33 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
         }
       : { ...activeTheme }
   );
+  // Tracks which custom theme is being edited in-place (null when creating/cloning a new theme).
+  const [editingOriginalId, setEditingOriginalId] = useState<string | null>(() =>
+    activeTheme.isBuiltIn ? null : activeTheme.id
+  );
+  const initialDraftSnapshotRef = useRef<string>(JSON.stringify(draft));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isDirty = JSON.stringify(draft) !== initialDraftSnapshotRef.current;
+
+  const confirmCloseTheme = () => {
+    if (saving) {
+      return window.confirm('主题正在保存或删除中，确定关闭窗口吗？');
+    }
+    if (isDirty) {
+      return window.confirm('自定义主题的修改尚未保存，关闭将丢失当前草稿。确定关闭吗？');
+    }
+    return true;
+  };
 
   const updateColor = (key: keyof ThemeConfig['colors'], val: string) => {
     setDraft((prev) => ({
@@ -790,29 +905,60 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     }));
   };
 
-  const builtInIds = new Set(themes.filter((t) => t.isBuiltIn).map((t) => t.id));
+  const builtInIds = new Set(themes.filter((t) => t.isBuiltIn).map((t) => t.id.toLowerCase()));
+  const customThemes = themes.filter((t) => !t.isBuiltIn);
   const draftId = draft.id.trim();
-  const deletableTarget = themes.find((t) => t.id === draftId && !t.isBuiltIn) ?? null;
+  const normalizedDraftId = cleanIdChars(draftId);
+  const deletableTarget =
+    (editingOriginalId
+      ? themes.find((t) => t.id === editingOriginalId && !t.isBuiltIn)
+      : themes.find((t) => t.id.toLowerCase() === normalizedDraftId.toLowerCase() && !t.isBuiltIn)) ?? null;
 
   const handleSave = async () => {
     if (!draft.name.trim() || !draftId) {
       setError('请填写主题名称和主题文件 ID');
       return;
     }
-    if (builtInIds.has(draftId)) {
-      setError(`「${draftId}」是内置预设主题的 ID，不能覆盖，请换一个 ID`);
+    if (!normalizedDraftId) {
+      setError('主题文件 ID 需至少包含字母、数字或汉字');
       return;
+    }
+    if (builtInIds.has(normalizedDraftId.toLowerCase())) {
+      setError(`「${normalizedDraftId}」是内置预设主题的 ID，不能覆盖，请换一个 ID`);
+      return;
+    }
+    const existingCustom = themes.find(
+      (t) => !t.isBuiltIn && t.id.toLowerCase() === normalizedDraftId.toLowerCase()
+    );
+    if (existingCustom && existingCustom.id !== editingOriginalId) {
+      if (
+        !window.confirm(
+          `已存在 ID 为「${existingCustom.id}」的自定义主题「${existingCustom.name}」，继续保存将覆盖它，确定覆盖吗？`
+        )
+      ) {
+        return;
+      }
     }
     setSaving(true);
     setError('');
     try {
-      const saved = await api.saveTheme({ ...draft, id: draftId, name: draft.name.trim() });
+      const saved = await api.saveTheme({
+        ...draft,
+        id: normalizedDraftId,
+        name: draft.name.trim(),
+      });
       onThemeSaved(saved);
-      onClose();
+      if (mountedRef.current) {
+        onClose();
+      } else {
+        onNotify?.(`自定义主题「${saved.name}」已保存并启用`, 'info');
+      }
     } catch (err) {
-      setError(`保存失败：${errorMessage(err)}`);
+      const msg = `保存主题失败：${errorMessage(err)}`;
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(msg, 'error');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -824,11 +970,17 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     try {
       await api.deleteTheme(deletableTarget.id);
       onThemeDeleted(deletableTarget.id);
-      onClose();
+      if (mountedRef.current) {
+        onClose();
+      } else {
+        onNotify?.(`已删除自定义主题「${deletableTarget.name}」`, 'info');
+      }
     } catch (err) {
-      setError(`删除失败：${errorMessage(err)}`);
+      const msg = `删除主题失败：${errorMessage(err)}`;
+      if (mountedRef.current) setError(msg);
+      else onNotify?.(msg, 'error');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -856,7 +1008,11 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
       : draft.colors.accentPrimary;
 
   return (
-    <ModalDialog title="自定义主题工坊" onClose={onClose}>
+    <ModalDialog
+      title="自定义主题工坊"
+      confirmBeforeClose={saving || isDirty ? confirmCloseTheme : undefined}
+      onClose={onClose}
+    >
       {/* Live Mini Preview */}
       <div className="theme-live-preview" aria-label="主题实时预览">
         <div
@@ -921,24 +1077,51 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
         </div>
       </div>
 
-      {/* Clone Existing Template */}
+      {/* Edit Existing Custom Theme vs Clone as New Theme */}
+      {customThemes.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="field-label" style={{ marginBottom: 0 }}>
+            编辑已有自定义主题：
+          </span>
+          {customThemes.map((t) => (
+            <button
+              key={`edit-${t.id}`}
+              type="button"
+              className={`secondary-btn compact-btn ${editingOriginalId === t.id ? 'active' : ''}`}
+              onClick={() => {
+                const next = { ...t, isBuiltIn: false };
+                setDraft(next);
+                setEditingOriginalId(t.id);
+                initialDraftSnapshotRef.current = JSON.stringify(next);
+                setError('');
+              }}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="field-label" style={{ marginBottom: 0 }}>
-          基于现有主题克隆：
+          基于现有主题克隆新建：
         </span>
         {themes.map((t) => (
           <button
             key={t.id}
             type="button"
             className="secondary-btn compact-btn"
-            onClick={() =>
-              setDraft({
+            onClick={() => {
+              const next: ThemeConfig = {
                 ...t,
-                id: t.isBuiltIn ? newCustomThemeId() : t.id,
-                name: t.isBuiltIn ? `${t.name.split('（')[0]} · DIY` : t.name,
+                id: newCustomThemeId(),
+                name: `${t.name.split('（')[0]} · 副本`,
                 isBuiltIn: false,
-              })
-            }
+              };
+              setDraft(next);
+              setEditingOriginalId(null);
+              setError('');
+            }}
           >
             {t.name}
           </button>
@@ -1070,22 +1253,56 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
 interface SettingsModalProps {
   config: AppConfigView;
   onSaveConfig: (next: ConfigPatch) => Promise<boolean>;
+  onNotify?: (text: string, kind?: 'error' | 'info') => void;
   onClose: () => void;
 }
 
 type AppConfigView = { ai: { baseUrl?: string; model?: string; hasApiKey?: boolean } };
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConfig, onClose }) => {
-  const [baseUrl, setBaseUrl] = useState(config.ai.baseUrl ?? '');
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  config,
+  onSaveConfig,
+  onNotify,
+  onClose,
+}) => {
+  const initialBaseUrl = config.ai.baseUrl ?? '';
+  const initialModel = config.ai.model ?? '';
+  const [baseUrl, setBaseUrl] = useState(initialBaseUrl);
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [model, setModel] = useState(config.ai.model ?? '');
+  const [model, setModel] = useState(initialModel);
   const [savedTip, setSavedTip] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const mountedRef = useRef(true);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const hasSavedKey = Boolean(config.ai.hasApiKey);
   const originChanged = getUrlOrigin(baseUrl) !== getUrlOrigin(config.ai.baseUrl ?? '');
   const willClearKeyOnOriginChange = hasSavedKey && originChanged && !apiKey.trim() && !clearKey;
+  const isDirty =
+    !savedTip &&
+    (baseUrl.trim() !== initialBaseUrl.trim() ||
+      model.trim() !== initialModel.trim() ||
+      apiKey.trim() !== '' ||
+      clearKey);
+
+  const confirmCloseSettings = () => {
+    if (saving) return window.confirm('配置正在保存中，确定关闭窗口吗？');
+    if (isDirty) return window.confirm('接口配置尚未保存，关闭将丢失未保存的修改。确定关闭吗？');
+    return true;
+  };
 
   const handleSave = async () => {
     setError('');
@@ -1102,17 +1319,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConf
     if (clearKey) ai.apiKey = '';
     else if (apiKey.trim()) ai.apiKey = apiKey.trim();
     const ok = await onSaveConfig({ ai });
+    if (!mountedRef.current) {
+      if (ok) onNotify?.('大模型接口配置已保存', 'info');
+      return;
+    }
     setSaving(false);
     if (!ok) {
       setError('保存失败，请检查配置或本地服务是否在运行');
       return;
     }
     setSavedTip(true);
-    window.setTimeout(onClose, 600);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      if (mountedRef.current) onClose();
+    }, 600);
   };
 
   return (
-    <ModalDialog title="在线大模型接口设置" compact onClose={onClose}>
+    <ModalDialog
+      title="在线大模型接口设置"
+      compact
+      confirmBeforeClose={saving || isDirty ? confirmCloseSettings : undefined}
+      onClose={onClose}
+    >
       <div className="guide-box" style={{ margin: 0 }}>
         <strong>双通道说明</strong>：不配置此项也可完整使用全部五步精练、采分检核与本地存档。配置后可在网页内一键拆解生文章并对初答做智能判点追问。
       </div>
@@ -1175,7 +1404,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSaveConf
         <input
           className="field-input"
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           placeholder={hasSavedKey && !originChanged ? '已保存（留空保持不变，输入新值可替换）' : 'sk-...'}
           value={apiKey}
           disabled={clearKey}

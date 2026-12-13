@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
-const PASSAGES_DIR = path.join(ROOT_DIR, 'data', 'passages');
-const SESSIONS_DIR = path.join(ROOT_DIR, 'data', 'sessions');
+const DATA_DIR = process.env.YUWEN_DATA_DIR ? path.resolve(process.env.YUWEN_DATA_DIR) : path.join(ROOT_DIR, 'data');
+const PASSAGES_DIR = path.join(DATA_DIR, 'passages');
+const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 
 const PORT = 3781;
 const BASE_URL = `http://127.0.0.1:${PORT}`;

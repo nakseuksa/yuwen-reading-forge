@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Highlighter, Crosshair } from 'lucide-react';
 import type {
   ParagraphAnnotation,
@@ -233,47 +233,93 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   }, [passage.id]);
 
   /** Returns the selection inside this paragraph's text, or null (with an optional notice). */
-  const readParagraphSelection = (
-    blockEl: HTMLElement,
-    rawText: string,
-    silent: boolean
-  ): { text: string; startOffset: number; rect: DOMRect } | null => {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
-    const range = sel.getRangeAt(0);
-    const textEl = blockEl.querySelector<HTMLElement>('.para-text');
-    if (!textEl) return null;
-    if (!textEl.contains(range.startContainer) || !textEl.contains(range.endContainer)) {
-      if (!silent && sel.toString().trim()) onNotice?.('请在同一段落内划选词句（暂不支持跨段标记）');
-      return null;
-    }
-    const located = locateSelection(textEl, range, rawText);
-    if (!located) return null;
-    return { ...located, rect: range.getBoundingClientRect() };
-  };
+  const readParagraphSelection = useCallback(
+    (
+      blockEl: HTMLElement,
+      rawText: string,
+      silent: boolean
+    ): { text: string; startOffset: number; rect: DOMRect } | null => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+      const range = sel.getRangeAt(0);
+      const textEl = blockEl.querySelector<HTMLElement>('.para-text');
+      if (!textEl) return null;
+      if (!textEl.contains(range.startContainer) || !textEl.contains(range.endContainer)) {
+        if (!silent && sel.toString().trim()) onNotice?.('请在同一段落内划选词句（暂不支持跨段标记）');
+        return null;
+      }
+      const located = locateSelection(textEl, range, rawText);
+      if (!located) return null;
+      return { ...located, rect: range.getBoundingClientRect() };
+    },
+    [onNotice]
+  );
+
+  const openSelectionToolbar = useCallback(
+    (blockEl: HTMLElement, paraIndex: number, rawText: string, silent: boolean) => {
+      if (pickingEvidenceLabel) return;
+      const picked = readParagraphSelection(blockEl, rawText, silent);
+      if (!picked) {
+        setSelection(null);
+        return;
+      }
+      if (picked.text.length > MAX_MARK_LENGTH) {
+        if (!silent) onNotice?.(`划选内容过长（上限 ${MAX_MARK_LENGTH} 字），请缩短后再标记`);
+        setSelection(null);
+        return;
+      }
+      const rawX = picked.rect.left + picked.rect.width / 2;
+      const vw = window.innerWidth || 800;
+      const margin = Math.min(180, Math.floor(vw / 2) - 8);
+      const clampedX = margin > 0 ? Math.max(margin, Math.min(vw - margin, rawX)) : vw / 2;
+      setSelection({
+        paraIndex,
+        text: picked.text,
+        startOffset: picked.startOffset,
+        x: clampedX,
+        y: Math.max(72, picked.rect.top),
+      });
+    },
+    [onNotice, pickingEvidenceLabel, readParagraphSelection]
+  );
 
   const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>, paraIndex: number, rawText: string) => {
-    if (pickingEvidenceLabel) return;
-    const picked = readParagraphSelection(e.currentTarget, rawText, false);
-    if (!picked) {
-      setSelection(null);
-      return;
-    }
-    if (picked.text.length > MAX_MARK_LENGTH) {
-      onNotice?.(`划选内容过长（上限 ${MAX_MARK_LENGTH} 字），请缩短后再标记`);
-      setSelection(null);
-      return;
-    }
-    const rawX = picked.rect.left + picked.rect.width / 2;
-    const clampedX = Math.max(180, Math.min(window.innerWidth - 180, rawX));
-    setSelection({
-      paraIndex,
-      text: picked.text,
-      startOffset: picked.startOffset,
-      x: clampedX,
-      y: Math.max(72, picked.rect.top),
-    });
+    openSelectionToolbar(e.currentTarget, paraIndex, rawText, false);
   };
+
+  // Support touch long-press selection (iOS/Android) and keyboard selection (Shift+Arrows)
+  // via debounced document selectionchange.
+  useEffect(() => {
+    if (pickingEvidenceLabel) return;
+    let timer: number | null = null;
+    const onSelectionChange = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+          setSelection(null);
+          return;
+        }
+        const range = sel.getRangeAt(0);
+        for (const para of passage.paragraphs) {
+          const blockEl = paraRefs.current[para.index];
+          if (!blockEl) continue;
+          const textEl = blockEl.querySelector<HTMLElement>('.para-text');
+          if (textEl && textEl.contains(range.startContainer) && textEl.contains(range.endContainer)) {
+            openSelectionToolbar(blockEl, para.index, para.text, true);
+            return;
+          }
+        }
+        setSelection(null);
+      }, 140);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [openSelectionToolbar, passage.paragraphs, pickingEvidenceLabel]);
 
   const triggerMark = (type: TextAnnotationMark['markType']) => {
     if (!selection) return;
@@ -290,7 +336,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
       ref={containerRef}
       className={`left-pane ${isPoetry ? 'poetry-mode' : ''}`}
       aria-label="原文精读区"
-      onMouseDown={(e) => {
+      onPointerDown={(e) => {
         if (!(e.target as HTMLElement).closest('.selection-floating-bar')) {
           setSelection(null);
         }
@@ -303,6 +349,8 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
           role="toolbar"
           aria-label="划词批注工具栏"
           style={{ left: selection.x, top: selection.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.preventDefault()}
         >
           <button type="button" className="sel-action-btn fact" onClick={() => triggerMark('fact')}>
             标事实动作

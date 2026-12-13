@@ -30,6 +30,7 @@ interface RightWorkspaceProps {
   scaffoldLevel: ScaffoldLevel;
   pickingEvidenceClaimId: string | null;
   onStartPickEvidence: (claimId: string, label: string) => void;
+  onCancelPickEvidence?: () => void;
   onHighlightParas: (indices: number[]) => void;
   onUpdateSession: (updater: (prev: SessionRecord) => SessionRecord) => void;
   onRemoveStep5Probe: (probeId: string) => void;
@@ -44,6 +45,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   scaffoldLevel,
   pickingEvidenceClaimId,
   onStartPickEvidence,
+  onCancelPickEvidence,
   onHighlightParas,
   onUpdateSession,
   onRemoveStep5Probe,
@@ -54,8 +56,27 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   const [l2ShowArchetypes, setL2ShowArchetypes] = useState(false);
   const arenaRef = useRef<HTMLDivElement>(null);
 
+  const isNonLiterary = passage.genreLight === 'red-nonliterary';
+  const step2Unlocked = viewMode === 'guide' || session.step1UnlockedNext;
+  const step34Unlocked = viewMode === 'guide' || session.step2UnlockedNext;
+  const step5Unlocked = viewMode === 'guide' || session.step4UnlockedNext;
+  const arenaUnlocked = viewMode === 'guide' || scaffoldLevel === 'L3' || session.step5UnlockedNext;
+
+  // Must stay above any conditional return to satisfy React Rules of Hooks.
+  // If leaving parent guide mode locks the currently open step, return focus to the active unlocked step.
+  useEffect(() => {
+    if (isNonLiterary) return;
+    if (
+      (openStep === 2 && !step2Unlocked) ||
+      (openStep === 3 && !step34Unlocked) ||
+      (openStep === 5 && !step5Unlocked)
+    ) {
+      setOpenStep(step5Unlocked ? 5 : step34Unlocked ? 3 : step2Unlocked ? 2 : 1);
+    }
+  }, [isNonLiterary, openStep, step2Unlocked, step34Unlocked, step5Unlocked]);
+
   // Red Light Non-literary Gate
-  if (passage.genreLight === 'red-nonliterary') {
+  if (isNonLiterary) {
     return (
       <section className="right-pane" aria-label="非文学类文本工作台">
         <div className="right-pane-inner">
@@ -98,22 +119,6 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
       </section>
     );
   }
-
-  const step2Unlocked = viewMode === 'guide' || session.step1UnlockedNext;
-  const step34Unlocked = viewMode === 'guide' || session.step2UnlockedNext;
-  const step5Unlocked = viewMode === 'guide' || session.step4UnlockedNext;
-  const arenaUnlocked = viewMode === 'guide' || scaffoldLevel === 'L3' || session.step5UnlockedNext;
-
-  // If leaving parent guide mode locks the currently open step, return focus to the active unlocked step.
-  useEffect(() => {
-    if (
-      (openStep === 2 && !step2Unlocked) ||
-      (openStep === 3 && !step34Unlocked) ||
-      (openStep === 5 && !step5Unlocked)
-    ) {
-      setOpenStep(step5Unlocked ? 5 : step34Unlocked ? 3 : step2Unlocked ? 2 : 1);
-    }
-  }, [openStep, step2Unlocked, step34Unlocked, step5Unlocked]);
 
   const toggleArchetype = (id: string) => {
     onUpdateSession((prev) => {
@@ -495,6 +500,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                   scaffoldLevel={scaffoldLevel}
                   pickingEvidenceClaimId={pickingEvidenceClaimId}
                   onStartPickEvidence={onStartPickEvidence}
+                  onCancelPickEvidence={onCancelPickEvidence}
                   onHighlightParas={onHighlightParas}
                   onUpdateSession={onUpdateSession}
                   onUnlockNext={() => {
