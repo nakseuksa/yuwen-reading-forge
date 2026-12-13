@@ -19,7 +19,7 @@ import type {
   ViewMode,
 } from '../types';
 import { api, createDefaultAttempt, detectAnswerCliches, errorMessage } from '../utils/api';
-import { ownGet } from '../utils/schema';
+import { PATTERN_META, ownGet } from '../utils/schema';
 
 interface QuestionArenaProps {
   passage: PassagePack;
@@ -76,6 +76,8 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
     try {
       const res = await api.aiDiagnoseAnswer({
         passageTitle: passage.title,
+        gradeLevel: passage.gradeLevel,
+        step4AnchorSentence: session.step4CompositeDraft,
         question: q,
         initialAnswer,
       });
@@ -129,6 +131,19 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
         <h2 className="arena-heading">真题精练与二次升格重写</h2>
         <span className="muted-note tnum">共 {passage.questions.length} 题 · 建议每次挑 1–2 题吃透</span>
       </div>
+
+      {scaffoldLevel !== 'L3' && session.step4CompositeDraft.trim() && (
+        <details className="arena-anchor-ref" open>
+          <summary className="arena-anchor-summary">
+            <span>
+              第 4 步情感锚定句
+              {session.step4Pattern ? `（${PATTERN_META[session.step4Pattern].name}）` : ''}
+            </span>
+            <span className="muted-note">作答时可直接调用</span>
+          </summary>
+          <div className="arena-anchor-text">{session.step4CompositeDraft}</div>
+        </details>
+      )}
 
       {passage.questions.map((q, idx) => {
         const attempt = ownGet(session.questionAttempts, q.id) || getDefaultAttempt(q.id);

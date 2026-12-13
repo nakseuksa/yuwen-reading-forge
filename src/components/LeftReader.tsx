@@ -11,7 +11,7 @@ interface LeftReaderProps {
   passage: PassagePack;
   marks: TextAnnotationMark[];
   highlightedParaIndices: number[];
-  pickingEvidenceForWord: string | null;
+  pickingEvidenceLabel: string | null;
   onCancelPickEvidence: () => void;
   onPickParagraphEvidence: (paraIndex: number, paraText: string) => void;
   onAddMark: (
@@ -197,7 +197,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   passage,
   marks,
   highlightedParaIndices,
-  pickingEvidenceForWord,
+  pickingEvidenceLabel,
   onCancelPickEvidence,
   onPickParagraphEvidence,
   onAddMark,
@@ -253,7 +253,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>, paraIndex: number, rawText: string) => {
-    if (pickingEvidenceForWord) return;
+    if (pickingEvidenceLabel) return;
     const picked = readParagraphSelection(e.currentTarget, rawText, false);
     if (!picked) {
       setSelection(null);
@@ -316,12 +316,12 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
       )}
 
       {/* Evidence Binding Banner */}
-      {pickingEvidenceForWord && (
+      {pickingEvidenceLabel && (
         <div className="evidence-pick-banner" role="status">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <Crosshair size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
             <span>
-              正在为情绪词 <strong>「{pickingEvidenceForWord}」</strong> 绑定原文铁证：直接点击下方段落（也可先划选一句再点段落）
+              正在为锚点卡 <strong>「{pickingEvidenceLabel}」</strong> 绑定原文铁证：直接点击下方段落（也可先划选一句再点段落）
             </span>
           </span>
           <button
@@ -390,11 +390,11 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
               paraRefs.current[para.index] = el;
             }}
             className={`para-block ${isHighlighted ? 'highlighted' : ''} ${
-              pickingEvidenceForWord ? 'pickable' : ''
+              pickingEvidenceLabel ? 'pickable' : ''
             }`}
             onMouseUp={(e) => handleMouseUp(e, para.index, para.text)}
             onClick={(e) => {
-              if (!pickingEvidenceForWord) return;
+              if (!pickingEvidenceLabel) return;
               const picked = readParagraphSelection(e.currentTarget, para.text, true);
               const quote =
                 picked && picked.text.length <= 200

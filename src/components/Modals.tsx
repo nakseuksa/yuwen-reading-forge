@@ -11,7 +11,14 @@ import type {
 } from '../types';
 import type { ConfigPatch } from '../App';
 import { api, errorMessage } from '../utils/api';
-import { defaultGenreLabel, getUrlOrigin, ownGet, validateAiBaseUrl } from '../utils/schema';
+import {
+  EMOTION_PATTERNS,
+  PATTERN_META,
+  defaultGenreLabel,
+  getUrlOrigin,
+  ownGet,
+  validateAiBaseUrl,
+} from '../utils/schema';
 
 const newCustomThemeId = () => `custom-${Date.now().toString(36)}`;
 /** <input type="color"> only accepts #rrggbb. */
@@ -266,7 +273,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
           socraticPrompts: [
             '先用法庭取证原则说说原文实际发生了哪几件事？',
             '普通人什么时候也会有同款人生滋味？对应哪张母题卡？',
-            '翻开8把情绪大伞，拆出2-3个精准子情绪词并绑定左屏原句！',
+            '先判断这篇文章的情感格局（单核深掘 / 历时演变 / 共时交织 / 双层反差），再按原文铁证填清「对象 + 精准定性词」！',
             '挑出最传神的字词，试试换词对比或日常语境联想！',
           ],
         },
@@ -277,12 +284,12 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
             score: 4,
             stem,
             targetParaIndices: [],
-            formulaHint: '①手法/角度外壳 + ②事实还原(Step1) + ③选词深意(Step5) + ④细腻子情绪与母题(Step4+Step2)',
+            formulaHint: '①手法/角度外壳 + ②事实还原(Step1) + ③选词深意(Step5) + ④对象与精准情感锚定(Step4+Step2)',
             rubricPoints: [
               { id: 'r1', stepTag: 'shell', score: 1, criterionHint: '点明修辞/描写角度或结构位置（外壳保底）' },
               { id: 'r2', stepTag: 'step1', score: 1, criterionHint: '准确概括表层事实画面（无漏点无脑补）' },
               { id: 'r3', stepTag: 'step5', score: 1, criterionHint: '分析具体选词的力度、联想或反差深意（忌空写生动形象）' },
-              { id: 'r4', stepTag: 'step4', score: 1, criterionHint: '精准写出高颗粒度子情绪及人生母题共鸣' },
+              { id: 'r4', stepTag: 'step4', score: 1, criterionHint: '结合指向对象与原文铁证，精准写出对应情感/态度或层次变化' },
             ],
             modelAnswer: '（手动快速建题模式：可结合课堂参考答案对照上方四段式采分点复盘）',
             modelAnswerBreakdown: [],
@@ -509,7 +516,7 @@ const STEP_TAG_NAMES: Record<StepTag, string> = {
   shell: '手法/结构保底外壳',
   step1: '第1步 · 客观事实还原',
   step2: '第2步 · 人生境遇母题',
-  step4: '第4步 · 高颗粒度子情绪',
+  step4: '第4步 · 情感格局与精准锚定',
   step5: '第5步 · 选词深意抠析',
 };
 
@@ -530,7 +537,10 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
   const validArchetypeIds = new Set(archetypes.map((a) => a.id));
   const practicedArchetypes = new Set<string>();
+  const practicedPatterns = new Set<string>();
   const collectedWords = new Set<string>();
+  let totalClaimsWithWord = 0;
+  let groundedClaimsCount = 0;
   const reviewItems: { passage: PassagePack; questionStem: string }[] = [];
   let completedUpgradeTotal = 0;
 
@@ -541,7 +551,17 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
     for (const id of sess.step2SelectedIds) {
       if (validArchetypeIds.has(id)) practicedArchetypes.add(id);
     }
-    sess.step4SelectedEmotions.forEach((e) => collectedWords.add(e.word));
+    if (sess.step4Pattern && sess.step4Claims.some((c) => c.word.trim())) {
+      practicedPatterns.add(sess.step4Pattern);
+    }
+    for (const claim of sess.step4Claims) {
+      if (!claim.word.trim()) continue;
+      collectedWords.add(claim.word.trim());
+      totalClaimsWithWord += 1;
+      if (claim.evidenceParaIndex && claim.evidenceParaIndex > 0) {
+        groundedClaimsCount += 1;
+      }
+    }
 
     for (const q of p.questions) {
       const att = ownGet(sess.questionAttempts, q.id);
@@ -563,6 +583,9 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
     }
   }
 
+  const evidenceBindRate =
+    totalClaimsWithWord > 0 ? Math.round((groundedClaimsCount / totalClaimsWithWord) * 100) : 0;
+
   return (
     <ModalDialog title="6–9 年级阅读成长档案库" onClose={onClose}>
       {/* Compact Overview Metrics */}
@@ -578,8 +601,10 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
           <div className="analytics-kpi-label">人生母题点亮进度</div>
         </div>
         <div className="analytics-kpi">
-          <div className="analytics-kpi-val">{collectedWords.size}</div>
-          <div className="analytics-kpi-label">收录高颗粒度情绪词</div>
+          <div className="analytics-kpi-val">
+            {totalClaimsWithWord > 0 ? `${evidenceBindRate}%` : '—'}
+          </div>
+          <div className="analytics-kpi-label">情感锚点铁证绑定率</div>
         </div>
         <div className="analytics-kpi">
           <div className="analytics-kpi-val">{reviewItems.length}</div>
@@ -632,14 +657,25 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
         </div>
       </section>
 
-      {/* Section 3: Collected High-Granularity Emotion Words */}
+      {/* Section 3: Four Emotion Patterns + Anchored Vocabulary */}
       <section className="step-sub-section" style={{ marginTop: 0 }}>
         <h2 className="modal-section-heading tnum">
-          实战高颗粒度情绪词库（共 {collectedWords.size} 词）
+          四大情感格局覆盖（已练 {practicedPatterns.size} / {EMOTION_PATTERNS.length}）与实战锚定词（{collectedWords.size} 词）
         </h2>
+        <div className="capsule-wrap" style={{ marginBottom: 10 }}>
+          {EMOTION_PATTERNS.map((pk) => {
+            const lit = practicedPatterns.has(pk);
+            return (
+              <span key={pk} className={`archetype-map-item ${lit ? 'is-lit' : ''}`}>
+                {lit ? '✨ ' : '○ '}
+                {PATTERN_META[pk].name}
+              </span>
+            );
+          })}
+        </div>
         {collectedWords.size === 0 ? (
           <p className="muted-note" style={{ margin: 0 }}>
-            在第 4 步点选入篮的高颗粒度子情绪词会自动收录在此。
+            在第 4 步完成原文铁证绑定与精准落词后，常用情感/态度/意境词会自动沉淀在此。
           </p>
         ) : (
           <div className="capsule-wrap">

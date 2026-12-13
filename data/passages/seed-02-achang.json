@@ -45,13 +45,14 @@
     "pitfallAlert": "易脑补陷阱：第4段“她确有伟大的神力”千万不能按字面理解成神话法力！第5段详细写书“十分粗拙、眼睛都是长方形”，不是嫌弃书差，而是反衬这份礼物的珍贵全在于阿长质朴的爱！",
     "step2ArchetypeIds": ["A5", "A3"],
     "step2ExperienceNote": "一个大字不识、平时被我们嫌弃啰嗦粗俗的普通底层人，却默默把孩子随口一提的心愿放在心尖上，费尽周折去兑现——这种反差带来的震动与终身难忘的感念。",
-    "step3UmbrellaIds": ["U7", "U6", "U2", "U4"],
+    "step3UmbrellaIds": ["U7", "U6", "U2"],
+    "step4Pattern": "arc-shift",
     "step4SubEmotions": [
-      { "word": "轻视不屑", "perspective": "character", "evidenceParaIndex": 1, "evidenceQuote": "我知道她并非学者，说了也无益" },
-      { "word": "心灵震颤", "perspective": "character", "evidenceParaIndex": 3, "evidenceQuote": "我似乎遇着了一个霹雳，全体都震悚起来" },
-      { "word": "刮目相看", "perspective": "character", "evidenceParaIndex": 4, "evidenceQuote": "这又使我发生新的敬意了，别人不肯做，或不能做的事，她却能够做成功" },
-      { "word": "悲悯情怀", "perspective": "author", "evidenceParaIndex": 6, "evidenceQuote": "仁厚黑暗的地母呵，愿在你怀里永安她的魂灵！" },
-      { "word": "珍视感念", "perspective": "author", "evidenceParaIndex": 5, "evidenceQuote": "但那是我最为心爱的宝书" }
+      { "word": "轻视不屑", "perspective": "character", "holderRole": "narrator-then", "stageLabel": "起初（闲谈时）", "target": "不识字的阿长询问《山海经》", "umbrellaId": "U7", "category": "attitude", "evidenceParaIndex": 1, "evidenceQuote": "我知道她并非学者，说了也无益" },
+      { "word": "心灵震颤", "perspective": "character", "holderRole": "narrator-then", "stageLabel": "剧变（收书时）", "target": "阿长竟然买来绘图的“三哼经”", "umbrellaId": "U6", "category": "emotion", "evidenceParaIndex": 3, "evidenceQuote": "我似乎遇着了一个霹雳，全体都震悚起来" },
+      { "word": "刮目相看", "perspective": "character", "holderRole": "narrator-then", "stageLabel": "反转（翻书后）", "target": "办成别人不肯做之事的阿长", "umbrellaId": "U6", "category": "attitude", "evidenceParaIndex": 4, "evidenceQuote": "这又使我发生新的敬意了，别人不肯做，或不能做的事，她却能够做成功" },
+      { "word": "珍视感念", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "回望（念书时）", "target": "刻印粗拙却满载质朴之爱的宝书", "umbrellaId": "U2", "category": "emotion", "evidenceParaIndex": 5, "evidenceQuote": "但那是我最为心爱的宝书" },
+      { "word": "悲悯情怀", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "升华（结尾祝祷）", "target": "孤苦善良的底层劳动者阿长", "umbrellaId": "U2", "category": "attitude", "evidenceParaIndex": 6, "evidenceQuote": "仁厚黑暗的地母呵，愿在你怀里永安她的魂灵！" }
     ],
     "step5KeyWords": [
       {
@@ -76,7 +77,7 @@
     "socraticPrompts": [
       "【第1步取证】第1段“我”刚开始跟阿长讲《山海经》时抱什么希望吗？第2段阿长把书名叫成了什么？",
       "【第2步滋味】为什么全家人里识字的读书人没给鲁迅买，偏偏连书名都念不对的阿长买回来了？这对应A面哪张母题卡？",
-      "【第3-4步拆伞】从第1段觉得“说了也无益”，到第3段拆开书包，再到最后第6段成年鲁迅祈祷，请用纵向转变链把【人物心理】和【作者情怀】串起来！",
+      "【第3-4步判格局·先证后词】先选定「历时演变链」格局：从第1段“说了也无益”到第3段“遇着霹雳”再到第6段成年祝祷，先逐卡绑上原文铁证，再在对应大伞的强度阶梯里落准“当年之我”与“成年回望”的词！",
       "【第5步抠词】明明只是收到四本纸很黄的粗拙小人书，鲁迅为什么要用到“霹雳”“震悚”这么吓人的大词？换成“我很开心”行不行？"
     ]
   },

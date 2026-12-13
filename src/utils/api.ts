@@ -78,6 +78,8 @@ export const api = {
     }),
   aiDiagnoseAnswer: (payload: {
     passageTitle: string;
+    gradeLevel?: PassagePack['gradeLevel'];
+    step4AnchorSentence?: string;
     question: PassageQuestion;
     initialAnswer: string;
   }) =>
@@ -103,16 +105,19 @@ const CLICHE_PATTERNS: { label: string; regex: RegExp; tip: string }[] = [
     tip: '“传神”只是空壳评语，请补出具体字词在语境里的动作或反差细节。',
   },
   {
-    label: '笼统喜爱/赞美',
-    regex: /表达了(作者|诗人)?(深深的|强烈的|无限的)?(喜爱|赞美|难过|伤心|高兴)(之情)?[。！\s]*$/,
-    tip: '触发大伞词预警！请翻看第4步情绪光谱表，把笼统的“喜爱/赞美/难过”换成2个高颗粒度子情绪词。',
-  },
-  {
     label: '小学式喊口号',
     regex: /(告诉我们|教育我们)要/,
     tip: '触发喊口号预警！请用第2步“人间滋味”代替“教育我们要……”。',
   },
 ];
+
+const PLAIN_EMOTION_GROUP =
+  '(?:喜爱|赞美|感动|难过|伤心|高兴|开心|敬佩|悲伤|愤怒|思念|同情)';
+const BARE_EMOTION_CLAUSE_RE = new RegExp(
+  `(?:表达了|表现了|写出了|流露出)(?:作者|诗人|人物|“我”)?(?:深深的|强烈的|无限的|真挚的|无比的)?${PLAIN_EMOTION_GROUP}(?:(?:与|和|、)${PLAIN_EMOTION_GROUP})?(?:之情|的情感|的感情)?[。！；\\s]*$`
+);
+/** Evidence or specific-object grounding signals that make a plain emotion word completely valid. */
+const GROUNDED_CONTEXT_RE = /[“”「」『』]|通过|因(?:为|此|其)|看到|面对|对[^，。！？]{4,}的/;
 
 export function detectAnswerCliches(text: string): { label: string; tip: string }[] {
   const trimmed = text.trim();
@@ -123,11 +128,19 @@ export function detectAnswerCliches(text: string): { label: string; tip: string 
       warnings.push({ label: item.label, tip: item.tip });
     }
   }
+  // Plain words (喜爱/赞美/感动/难过…) are allowed when anchored with concrete object & evidence;
+  // only warn when they appear as a bare, ungrounded label without context.
+  if (BARE_EMOTION_CLAUSE_RE.test(trimmed) && (trimmed.length < 36 || !GROUNDED_CONTEXT_RE.test(trimmed))) {
+    warnings.push({
+      label: '悬空裸标签',
+      tip: '喜爱/赞美/感动/难过本身完全可用，但不能光秃秃收尾！请补出「对什么具体特质 + 原文哪处细节触发」，或按需换用更贴合程度/转变的精准词。',
+    });
+  }
   // Also warn if "生动形象" appears in a very short answer without explanation
   if (trimmed.includes('生动形象') && trimmed.length < 42 && !warnings.some((w) => w.label === '生动形象')) {
     warnings.push({
       label: '套话未展开',
-      tip: '写了“生动形象”但篇幅过短，别忘了补齐“为何偏选此词（Step5）+ 细腻子情绪（Step4）”！',
+      tip: '写了“生动形象”但篇幅过短，别忘了补齐“为何偏选此词（Step5）+ 对象与原文依据锚定的精准情感（Step4）”！',
     });
   }
   return warnings;

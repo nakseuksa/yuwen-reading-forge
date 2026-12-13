@@ -12,7 +12,7 @@ import type {
   ViewMode,
 } from './types';
 import { api, createEmptySession, errorMessage } from './utils/api';
-import { LEFT_PANE_RANGE, makeUid } from './utils/schema';
+import { LEFT_PANE_RANGE, makeUid, syncStep4DerivedFields } from './utils/schema';
 import { applyThemeToDom } from './utils/themeEngine';
 import { TopBar } from './components/TopBar';
 import { LeftReader } from './components/LeftReader';
@@ -49,7 +49,10 @@ export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('challenge');
   const [scaffoldLevel, setScaffoldLevel] = useState<ScaffoldLevel>('L1');
   const [highlightedParas, setHighlightedParas] = useState<number[]>([]);
-  const [pickingEvidenceWord, setPickingEvidenceWord] = useState<string | null>(null);
+  const [pickingEvidenceTarget, setPickingEvidenceTarget] = useState<{
+    claimId: string;
+    label: string;
+  } | null>(null);
 
   const [activeModal, setActiveModal] = useState<
     'none' | 'library' | 'analytics' | 'theme' | 'settings'
@@ -371,17 +374,19 @@ export const App: React.FC = () => {
   };
 
   const handlePickParagraphEvidence = (paraIndex: number, quote: string) => {
-    if (!pickingEvidenceWord) return;
-    const targetWord = pickingEvidenceWord;
-    updateCurrentSession((prev) => ({
-      ...prev,
-      step4SelectedEmotions: prev.step4SelectedEmotions.map((item) =>
-        item.word === targetWord
-          ? { ...item, evidenceParaIndex: paraIndex, evidenceQuote: quote }
-          : item
-      ),
-    }));
-    setPickingEvidenceWord(null);
+    if (!pickingEvidenceTarget) return;
+    const targetClaimId = pickingEvidenceTarget.claimId;
+    updateCurrentSession((prev) =>
+      syncStep4DerivedFields({
+        ...prev,
+        step4Claims: prev.step4Claims.map((claim) =>
+          claim.id === targetClaimId
+            ? { ...claim, evidenceParaIndex: paraIndex, evidenceQuote: quote }
+            : claim
+        ),
+      })
+    );
+    setPickingEvidenceTarget(null);
     setMobilePane('workspace');
   };
 
@@ -400,7 +405,7 @@ export const App: React.FC = () => {
   const selectPassage = useCallback((id: string) => {
     setActivePassageId(id);
     setHighlightedParas([]);
-    setPickingEvidenceWord(null);
+    setPickingEvidenceTarget(null);
   }, []);
 
   const libraryMutationRef = useRef(0);
@@ -590,8 +595,8 @@ export const App: React.FC = () => {
                 passage={activePassage}
                 marks={currentSession.marks}
                 highlightedParaIndices={highlightedParas}
-                pickingEvidenceForWord={pickingEvidenceWord}
-                onCancelPickEvidence={() => setPickingEvidenceWord(null)}
+                pickingEvidenceLabel={pickingEvidenceTarget?.label ?? null}
+                onCancelPickEvidence={() => setPickingEvidenceTarget(null)}
                 onPickParagraphEvidence={handlePickParagraphEvidence}
                 onAddMark={handleAddMark}
                 onRemoveMark={handleRemoveMark}
@@ -616,10 +621,10 @@ export const App: React.FC = () => {
               session={currentSession}
               viewMode={viewMode}
               scaffoldLevel={scaffoldLevel}
-              pickingEvidenceForWord={pickingEvidenceWord}
-              onStartPickEvidence={(w) => {
-                setPickingEvidenceWord((cur) => {
-                  const next = cur === w ? null : w;
+              pickingEvidenceClaimId={pickingEvidenceTarget?.claimId ?? null}
+              onStartPickEvidence={(claimId, label) => {
+                setPickingEvidenceTarget((cur) => {
+                  const next = cur?.claimId === claimId ? null : { claimId, label };
                   if (next) setMobilePane('reader');
                   return next;
                 });

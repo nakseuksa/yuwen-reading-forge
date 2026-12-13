@@ -13,5 +13,8 @@
    - `"yellow-classical"`：文言文阅读（请在 `parentGuide.classicalGlossary` 中附重点实虚词直译清单）
    - `"red-nonliterary"`：说明文 / 议论文 / 非连续性文本（触发红灯理性边界提醒）
 3. **母题 ID 范围（`step2ArchetypeIds`）**：严格从 `data/dictionaries/archetypes_9plus6.json` 的 `A1`–`A9`（现代文）与 `B1`–`B6`（古诗词）中选取 1–2 项。
-4. **大伞 ID 范围（`step3UmbrellaIds`）**：严格从 `data/dictionaries/emotions_8umbrellas.json` 的 `U1`–`U8` 中选取。
+4. **情感格局与大伞范围（`step4Pattern` / `step3UmbrellaIds` / `step4SubEmotions`）**：
+   - `step4Pattern` 从 `"single-focus"`（单核深掘）、`"arc-shift"`（历时演变链）、`"coexist-tension"`（共时交织体）、`"dual-layer"`（双层·表里反差）中选 1 项；宁精勿凑，单核文不硬凑 2–3 个近义词。
+   - `step3UmbrellaIds` 严格从 `data/dictionaries/emotions_8umbrellas.json` 的 `U1`–`U8` 中选取，且须覆盖 `step4SubEmotions` 出现的全部 `umbrellaId`。
+   - `step4SubEmotions` 每项建议填写 `word`、`perspective`、`holderRole`、`stageLabel`、`target`（指向对象特质）、`umbrellaId`、`category`（`emotion` / `attitude` / `mood`）、`evidenceParaIndex`、`evidenceQuote`。
 5. **防照抄 `rubricPoints` 铁律**：`criterionHint` 只描述采分维度要求（如“点明动作描写外壳”、“分析某词相比普通词的力度”），绝不直接照抄 `modelAnswer` 原句，以便孩子在第二阶段独立完成“二次升格重写”。

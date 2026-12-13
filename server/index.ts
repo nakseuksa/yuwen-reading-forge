@@ -703,14 +703,33 @@ app.post(
       throw new HttpError(400, '请粘贴阅读原文内容');
     }
 
+    const emotionsDict = (await readJsonOptional(
+      path.join(DIRS.dictionaries, 'emotions_8umbrellas.json')
+    )) as EmotionUmbrella[] | undefined;
+    const umbrellaCatalogText = Array.isArray(emotionsDict)
+      ? emotionsDict
+          .map(
+            (u) =>
+              `  ${u.id}(${u.name.replace(/^伞\d+｜/, '')})：${u.subEmotions.map((s) => s.word).join('、')}`
+          )
+          .join('\n')
+      : '  U1(欣喜·期盼·豪迈), U2(感动·爱敬·悲悯), U3(悲伤·失落·愧悔), U4(怀念·眷恋·孤寂), U5(焦虑·纠结·惊惧), U6(惊叹·震撼·敬畏), U7(反感·愤怒·讽刺), U8(宁静·闲适·旷达)';
+
     const systemPrompt = `你是国内顶尖初中语文教研员与“文学批评五步法”本土化专家。
 请将用户提供的阅读原文与考题，严格解析为符合以下 TypeScript 接口的纯 JSON 对象（不要输出任何解释文字，只输出合法 JSON）：
 - 母题 ID 必须从以下校准集合中选择：
   现代文A面：A1(成长阵痛与道德抉择), A2(自然万物生命韧性与生态悲悯), A3(亲情羁绊与迟到的读懂), A4(良师益友点亮与知音离别), A5(平凡小人物尊严与微末善意), A6(世态炎凉与人性弱点审视), A7(故园乡愁与时代变迁), A8(文化寻根与传统匠心坚守), A9(家国大义与无名奉献坚守)
   古诗词B面：B1(忧国报国与边塞豪情), B2(羁旅漂泊与游子乡愁), B3(友人送别与知音劝勉), B4(山水田园与闲适淡泊), B5(逆境突围与登高哲思), B6(咏史怀古与兴亡沧桑)
-- 核心情绪大伞 ID 必须从 U1..U8 中选择：
-  U1(欣喜·期盼·豪迈), U2(感动·爱敬·悲悯), U3(悲伤·失落·愧悔), U4(怀念·眷恋·孤寂), U5(焦虑·纠结·惊惧), U6(惊叹·震撼·敬畏), U7(反感·愤怒·讽刺), U8(宁静·闲适·旷达)
-- rubricPoints 必须按体制内“外壳保底(shell) + 事实还原(step1) + 选词深意(step5) + 细分情绪(step4) + 母题升华(step2)”拆解出清晰且不直接剧透原句答案的检核提示 criterionHint。stepTag 只能取 shell / step1 / step2 / step4 / step5。
+- 第 3–4 步核心规则（宁精勿凑、结构决定数量）：
+  1) 必须先为文本判定最真实的情感格局 step4Pattern，只能取以下 4 值之一：
+     - "single-focus"（单核深掘：如咏物散文/单一镜头，1–2个精准落点，写透对象特质与铁证，严禁为凑数同义堆砌或拔高）
+     - "arc-shift"（历时演变链：随情节拐点发生变化，按节点拆 2–4 个阶段）
+     - "coexist-tension"（共时交织体：同一刻并存 2 种不同维度或效价张力，忌同伞近义凑对）
+     - "dual-layer"（双层·表里反差：表面 vs 实则，或当年体验之我 vs 成年回望之我）
+  2) step4SubEmotions 优先从下列 8 伞词库中选择（也可在确有必要时使用贴合文本的朴素精准词），每项必须标注 stageLabel（阶段/层次）、holderRole（character / narrator-then / narrator-now / author）、target（具体指向对象与特质）、umbrellaId（U1..U8）、category（emotion / attitude / mood）、evidenceParaIndex 与 evidenceQuote；且 step3UmbrellaIds 必须包含 step4SubEmotions 中出现的所有 umbrellaId。
+  可选 8 伞及规范词库：
+${umbrellaCatalogText}
+- rubricPoints 必须按体制内“外壳保底(shell) + 事实还原(step1) + 选词深意(step5) + 精准情感锚定(step4) + 母题升华(step2)”拆解出清晰且不直接剧透原句答案的检核提示 criterionHint。单核题只要求写透 1 层精准情感（含对象与原文依据），切勿一律硬要求“两层子情绪”。stepTag 只能取 shell / step1 / step2 / step4 / step5。
 - genreLight 只能取 green-prose / green-poetry / yellow-classical / red-nonliterary；lens 只能取 swap-compare / daily-assoc / contrast-tension；type 只能取 summary / appreciation / meaning / psychology / character / function。
 - paragraphs 的 index 从 1 开始连续编号；所有 paraIndex / targetParaIndices / evidenceParaIndex 必须指向存在的段落。
 - 如果用户未提供题目，请根据中考命题规范自动命制 2 道高质量核心主观题（如词句赏析题 + 深层含义/情感探究题）。
@@ -729,8 +748,9 @@ JSON 结构模板：
     "pitfallAlert": "孩子最易漏读或瞎脑补的提醒",
     "step2ArchetypeIds": ["A3"],
     "step2ExperienceNote": "普通人在什么时刻会有同款人生滋味",
-    "step3UmbrellaIds": ["U7", "U2"],
-    "step4SubEmotions": [{ "word": "愧疚自责", "perspective": "character", "evidenceParaIndex": 2, "evidenceQuote": "原文短句" }],
+    "step3UmbrellaIds": ["U3"],
+    "step4Pattern": "single-focus",
+    "step4SubEmotions": [{ "word": "愧疚自责", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "回望落点", "target": "具体指向对象与特质", "umbrellaId": "U3", "category": "emotion", "evidenceParaIndex": 2, "evidenceQuote": "原文短句" }],
     "step5KeyWords": [{ "word": "精妙词", "paraIndex": 2, "lens": "swap-compare", "analysis": "换词/联想/反差深度剖析" }],
     "socraticPrompts": ["追问1", "追问2", "追问3", "追问4"]
   },
@@ -740,19 +760,19 @@ JSON 结构模板：
     "score": 4,
     "stem": "题干",
     "targetParaIndices": [2],
-    "formulaHint": "外壳保底 + Step1事实画面 + Step5选词张力 + Step4细腻子情绪",
+    "formulaHint": "外壳保底 + Step1事实画面 + Step5选词张力 + Step4对象与精准情感",
     "rubricPoints": [
       { "id": "r1", "stepTag": "shell", "score": 1, "criterionHint": "点明描写/修辞手法名称" },
       { "id": "r2", "stepTag": "step1", "score": 1, "criterionHint": "概括该句还原的具体动作画面" },
       { "id": "r3", "stepTag": "step5", "score": 1, "criterionHint": "分析为何选该词而非普通词的语境力度" },
-      { "id": "r4", "stepTag": "step4", "score": 1, "criterionHint": "点出人物内心两层具体子情绪" }
+      { "id": "r4", "stepTag": "step4", "score": 1, "criterionHint": "结合对象特质与原文依据，精准点出对应情感/态度或转变" }
     ],
     "modelAnswer": "完整满分标杆答案",
     "modelAnswerBreakdown": [
       { "tag": "①手法外壳", "stepTag": "shell", "text": "..." },
       { "tag": "②事实还原", "stepTag": "step1", "text": "..." },
       { "tag": "③选词深意", "stepTag": "step5", "text": "..." },
-      { "tag": "④子情绪与母题", "stepTag": "step4", "text": "..." }
+      { "tag": "④精准情感与母题", "stepTag": "step4", "text": "..." }
     ]
   }]
 }`;
@@ -803,25 +823,31 @@ app.post(
     const config = await withLock(fileLockKey(CONFIG_PATH), () => loadConfig());
     const body = (req.body ?? {}) as Record<string, unknown>;
     const passageTitle = typeof body.passageTitle === 'string' ? body.passageTitle : '';
+    const gradeLevel = typeof body.gradeLevel === 'string' && body.gradeLevel.trim() ? body.gradeLevel.trim() : '6–9年级';
+    const step4AnchorSentence = typeof body.step4AnchorSentence === 'string' ? body.step4AnchorSentence.trim() : '';
     const initialAnswer = typeof body.initialAnswer === 'string' ? body.initialAnswer.trim() : '';
     const question = normalizeQuestion(body.question, 0, null, new Set());
     if (!question || question.rubricPoints.length === 0) throw new HttpError(400, '题目数据不完整（缺少题干或采分点）');
     if (!initialAnswer) throw new HttpError(400, '请先填写初答');
 
     const systemPrompt = `你是温和而敏锐的初中语文苏格拉底阅读教练。
-请对照题目的 rubricPoints（采分点列表），诊断六年级学生的“初答”命中了哪些采分点 ID，漏掉了哪些采分点 ID，并给出 1-2 句启发式补漏追问（socraticHint）。
-【铁律】：绝不允许直接把标准答案原句写出来让学生照抄！只能点出他漏掉了哪一步（如漏了手法外壳、把情绪只写成了笼统的难过/喜爱、用了“生动形象”套话却没解释选词原因），并用提问引导他自己写出“二次升格版”。
-hitRubricIds 只能包含采分点列表中出现过的 id。
+请对照题目的 rubricPoints（采分点列表），诊断这位 ${gradeLevel} 学生的“初答”命中了哪些采分点 ID，漏掉了哪些采分点 ID，并给出 1-2 句启发式补漏追问（socraticHint）。
+【铁律】：
+1. 绝不允许直接把标准答案原句写出来让学生照抄！只能点出他漏掉了哪一步，并用提问引导他自己写出“二次升格版”。
+2. 朴素词放行原则：如果学生用“喜爱/赞美/感动/难过”等朴素词，但已经清楚写出了具体指向对象特质与原文触发依据，且单核题无需多词堆砌，应当正常判定命中，切勿因未堆砌华丽四字词而扣分！重点诊断“悬空裸标签（缺对象/缺依据）”或“漏掉前后心理转折/对立张力”。
+3. hitRubricIds 只能包含采分点列表中出现过的 id。
 仅输出如下合法 JSON：
 {
   "hitRubricIds": ["r1"],
   "socraticHint": "启发式补漏追问提示（80字以内）"
 }`;
 
-    const userPrompt = `篇目：《${passageTitle}》
+    const userPrompt = `篇目：《${passageTitle}》（${gradeLevel}）
 题目（${question.score}分）：${question.stem}
 采分点标准：${JSON.stringify(question.rubricPoints)}
-内部参考标杆（严禁直接剧透给学生）：${question.modelAnswer}
+内部参考标杆（严禁直接剧透给学生）：${question.modelAnswer}${
+      step4AnchorSentence ? `\n学生第4步已整理的情感锚定句（可参考提醒其调用）：${step4AnchorSentence}` : ''
+    }
 学生的初答：${initialAnswer}`;
 
     const rawReply = await callOpenAICompatible(config, systemPrompt, userPrompt);

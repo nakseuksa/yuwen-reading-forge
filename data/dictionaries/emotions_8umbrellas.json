@@ -4,18 +4,118 @@
     "name": "伞1｜欣喜 · 期盼 · 豪迈",
     "subtitle": "正向趋近与能量高涨",
     "plutchikAxis": "期待 Anticipation + 喜悦 Joy",
+    "plainWords": ["高兴", "开心", "喜爱", "期待", "兴奋"],
     "subEmotions": [
-      { "word": "好奇憧憬", "perspective": "character", "intensity": 1, "kidScene": "听说周末要去一个神秘新地方，脑子里不停想象会有多好玩" },
-      { "word": "急切期盼", "perspective": "character", "intensity": 2, "kidScene": "像《那个星期天》一早醒来巴不得妈妈下一秒就牵自己出门" },
-      { "word": "雀跃欢快", "perspective": "character", "intensity": 2, "kidScene": "愿望突然实现，走路都忍不住一蹦一跳的轻快劲儿" },
-      { "word": "如释重负", "perspective": "character", "intensity": 2, "kidScene": "悬了一整天的石头终于落地，长长舒出一口气" },
-      { "word": "踏实安心", "perspective": "character", "intensity": 1, "kidScene": "黑夜里看到家人提着灯走过来，心里瞬间不慌了" },
-      { "word": "自信笃定", "perspective": "character", "intensity": 2, "kidScene": "靠自己迈出最难一步后，心里稳稳知道“我能行”" },
-      { "word": "欣喜若狂", "perspective": "character", "intensity": 3, "kidScene": "梦寐以求却以为绝不可能得到的东西突然捧在手心里的狂喜" },
-      { "word": "热爱陶醉", "perspective": "author", "intensity": 2, "kidScene": "作者完全沉浸在眼前美好的春景或乡情里不愿醒来" },
-      { "word": "欣慰喜悦", "perspective": "author", "intensity": 2, "kidScene": "看着晚辈成长或事情朝好方向发展时，嘴角露出的温和笑意" },
-      { "word": "豪迈激昂", "perspective": "author", "intensity": 3, "kidScene": "诗词中驰骋沙场、胸怀万里河山的热血沸腾感" },
-      { "word": "乐观昂扬", "perspective": "author", "intensity": 3, "kidScene": "哪怕身处低谷，依然坚信“病树前头万木春”的向上锐气" }
+      {
+        "word": "好奇憧憬",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "期待阶梯",
+        "kidScene": "听说周末要去一个神秘新地方，脑子里不停想象会有多好玩",
+        "contrastNote": "比「急切期盼」更偏轻快想象，还没到迫不及待坐立难安的程度"
+      },
+      {
+        "word": "急切期盼",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "期待阶梯",
+        "kidScene": "像《那个星期天》一早醒来巴不得妈妈下一秒就牵自己出门",
+        "contrastNote": "带有明显等待焦灼感；若结果迟迟不来，常转入 U3「扫兴失落」"
+      },
+      {
+        "word": "踏实安心",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "喜悦阶梯",
+        "kidScene": "黑夜里看到家人提着灯走过来，心里瞬间不慌了",
+        "contrastNote": "偏低能量安稳感；若是危机解除后的长舒一口气，用「如释重负」"
+      },
+      {
+        "word": "如释重负",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "喜悦阶梯",
+        "kidScene": "悬了一整天的石头终于落地，长长舒出一口气",
+        "contrastNote": "前提必须是前面有沉重压力或担忧，否则直接用「踏实安心」"
+      },
+      {
+        "word": "雀跃欢快",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "喜悦阶梯",
+        "kidScene": "愿望突然实现，走路都忍不住一蹦一跳的轻快劲儿",
+        "contrastNote": "侧重外在动作轻快活泼；若是极度意外的狂喜，升级到「欣喜若狂」"
+      },
+      {
+        "word": "欣喜若狂",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "喜悦阶梯",
+        "kidScene": "梦寐以求却以为绝不可能得到的东西突然捧在手心里的狂喜",
+        "contrastNote": "最高强度狂喜，普通开心切忌滥用，需原文有强烈失控动作或比喻支撑"
+      },
+      {
+        "word": "自信笃定",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "昂扬阶梯",
+        "kidScene": "靠自己迈出最难一步后，心里稳稳知道“我能行”",
+        "contrastNote": "偏内心稳定确信；若带热血豪情或宏大视野，用「豪迈激昂」"
+      },
+      {
+        "word": "欣慰喜悦",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "喜悦阶梯",
+        "kidScene": "看着晚辈成长或事情朝好方向发展时，嘴角露出的温和笑意",
+        "contrastNote": "常用于长辈、师者或经历波折后的回望，比普通「高兴」多一层宽慰"
+      },
+      {
+        "word": "热爱陶醉",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "喜悦阶梯",
+        "kidScene": "完全沉浸在眼前美好的自然风景、生活情趣或艺术里不愿醒来",
+        "contrastNote": "比笼统「喜爱」多出「沉浸其中」的画面感；若重在惜物感念，选 U2「珍视感念」"
+      },
+      {
+        "word": "乐观昂扬",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "昂扬阶梯",
+        "kidScene": "哪怕身处低谷或逆境，依然坚信新生力量不可阻挡的向上锐气",
+        "contrastNote": "常与逆境、旧岁形成对照（如《次北固山下》颈联），重在精神振奋"
+      },
+      {
+        "word": "豪迈激昂",
+        "category": "mood",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "昂扬阶梯",
+        "kidScene": "古诗词中驰骋沙场、胸怀万里河山的热血沸腾气概",
+        "contrastNote": "多见于边塞诗、豪放词与报国篇章，日常小景切勿拔高误用"
+      }
     ]
   },
   {
@@ -23,16 +123,98 @@
     "name": "伞2｜感动 · 爱敬 · 悲悯",
     "subtitle": "正向联结与利他共鸣",
     "plutchikAxis": "信任 Trust + 喜悦 Joy = 爱与感念",
+    "plainWords": ["感动", "喜爱", "赞美", "感谢", "同情", "敬佩"],
     "subEmotions": [
-      { "word": "亲昵依恋", "perspective": "character", "intensity": 1, "kidScene": "像小时候钻进外婆怀里闻着熟悉味道不想撒手" },
-      { "word": "心头一暖", "perspective": "character", "intensity": 1, "kidScene": "受冷落时别人悄悄递来一杯热水，心里化开一块冰" },
-      { "word": "体谅心疼", "perspective": "character", "intensity": 2, "kidScene": "突然看见父母斑白鬓角或笨拙背影，不再赌气只剩心酸心疼" },
-      { "word": "感激涕零", "perspective": "character", "intensity": 3, "kidScene": "别人在自己最难时拉了一把，感动得眼泪止不住" },
-      { "word": "由衷钦佩", "perspective": "author", "intensity": 2, "kidScene": "发自内心地服气、佩服对方的人格或精湛手艺" },
-      { "word": "崇敬歌颂", "perspective": "author", "intensity": 3, "kidScene": "面对英雄或高尚品格，仰望并庄重赞美" },
-      { "word": "深切同情", "perspective": "author", "intensity": 2, "kidScene": "看见不幸之人的苦难，站在他身边替他难受" },
-      { "word": "悲悯情怀", "perspective": "author", "intensity": 3, "kidScene": "比普通同情更深一层：既心疼小人物受苦，又尊重他的灵魂尊严" },
-      { "word": "珍视感念", "perspective": "author", "intensity": 2, "kidScene": "把当年别人给过的一点点好，像宝贝一样记了一辈子" }
+      {
+        "word": "亲昵依恋",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "温情阶梯",
+        "kidScene": "像小时候钻进外婆怀里闻着熟悉味道不想撒手",
+        "contrastNote": "重在亲近依赖的日常温情；若是离别后的拉扯不舍，选 U4「依依不舍」"
+      },
+      {
+        "word": "心头一暖",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "温情阶梯",
+        "kidScene": "受冷落或疲惫时别人悄悄递来一杯热水，心里化开一块冰",
+        "contrastNote": "轻度、瞬时的细微感动；比「感激涕零」更克制自然"
+      },
+      {
+        "word": "体谅心疼",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "温情阶梯",
+        "kidScene": "突然看见父母斑白鬓角或笨拙吃力的背影，不再赌气只剩心酸心疼",
+        "contrastNote": "既有「读懂苦衷的理解」，又有「心疼对方受累的酸楚」，亲情文高频"
+      },
+      {
+        "word": "珍视感念",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "温情阶梯",
+        "kidScene": "把别人给过的一点好或寻常自然之美，像宝贝一样放在心尖铭记感恩",
+        "contrastNote": "兼顾「珍惜」与「感恩」，比笼统「喜爱/赞美」更贴近咏物与回忆散文"
+      },
+      {
+        "word": "感激涕零",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "温情阶梯",
+        "kidScene": "别人在自己最无助时拉了一把，感动得眼泪止不住",
+        "contrastNote": "极高强度感激，原文无落泪或强烈情绪爆发时宜用「心头一暖」或「珍视感念」"
+      },
+      {
+        "word": "由衷钦佩",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "敬仰阶梯",
+        "kidScene": "发自内心地服气、佩服对方的人格力量、执着匠心或精湛手艺",
+        "contrastNote": "指向具体才能或品格的真诚敬服；比「崇敬歌颂」更平实、不易拔高"
+      },
+      {
+        "word": "崇敬歌颂",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "敬仰阶梯",
+        "kidScene": "面对英雄伟业、家国大义或极其高尚品格时的仰望与庄重赞美",
+        "contrastNote": "强仰视立场，普通日常小事慎用，避免小学式过度拔高"
+      },
+      {
+        "word": "深切同情",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "悲悯阶梯",
+        "kidScene": "看见不幸之人的苦难，站在他身边替他感到难受与不平",
+        "contrastNote": "侧重替对方受苦而难过；若还包含对小人物灵魂尊严的敬重，升级为「悲悯情怀」"
+      },
+      {
+        "word": "悲悯情怀",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "悲悯阶梯",
+        "kidScene": "既心疼底层小人物命运多舛，又深深尊重他们身上的善良与尊严",
+        "contrastNote": "比「同情」更有平等尊重与人文厚度（如《阿长》《老王》结尾），不是居高临下的可怜"
+      }
     ]
   },
   {
@@ -40,18 +222,120 @@
     "name": "伞3｜悲伤 · 失落 · 愧悔",
     "subtitle": "丧失受挫与自我归因",
     "plutchikAxis": "悲伤 Sadness + 懊悔 Remorse",
+    "plainWords": ["难过", "伤心", "失望", "委屈", "后悔", "愧疚"],
     "subEmotions": [
-      { "word": "扫兴失落", "perspective": "character", "intensity": 1, "kidScene": "满心期待的春游突然取消，像气球被扎漏了气" },
-      { "word": "委屈辛酸", "perspective": "character", "intensity": 2, "kidScene": "明明没做错却被误解冷落，鼻子发酸强忍着不哭出来" },
-      { "word": "沮丧灰心", "perspective": "character", "intensity": 2, "kidScene": "努力了好几次还是搞砸，提不起一点精神" },
-      { "word": "隐忍克制的痛楚", "perspective": "character", "intensity": 3, "kidScene": "心里痛得像刀割，嘴上却咬紧牙关装作没事（如老支书、母亲）" },
-      { "word": "羞愧难当", "perspective": "character", "intensity": 2, "kidScene": "自己小心眼或撒谎被善意戳破，恨不得找条地缝钻进去" },
-      { "word": "愧疚自责", "perspective": "character", "intensity": 3, "kidScene": "怪自己当时太不懂事伤了最爱自己的人，心里像压着铅块" },
-      { "word": "悔恨交加", "perspective": "character", "intensity": 3, "kidScene": "做错事已经永远无法补救（如《风筝》《猫》），又后悔又痛恨自己" },
-      { "word": "痛惜惋惜", "perspective": "author", "intensity": 2, "kidScene": "美好的事物或有才华的人被毁掉，替他感到心痛可惜" },
-      { "word": "愧怍不安", "perspective": "author", "intensity": 3, "kidScene": "像《老王》结尾：幸运者面对不幸者的善良，觉得自己做得太少而良心不安" },
-      { "word": "物是人非的苍凉", "perspective": "author", "intensity": 3, "kidScene": "老房子老树还在，当年一起笑闹的人却不在了或全变了" },
-      { "word": "哀恸悲怆", "perspective": "author", "intensity": 3, "kidScene": "面对至亲离世或山河破碎时深沉浩大的悲痛" }
+      {
+        "word": "扫兴失落",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "失落阶梯",
+        "kidScene": "满心期待的事情突然泡汤，像气球被扎漏了气",
+        "contrastNote": "轻度期待落空；若是反复努力受挫后泄气，选「沮丧灰心」"
+      },
+      {
+        "word": "委屈辛酸",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "失落阶梯",
+        "kidScene": "明明没做错却被误解冷落，或默默忍受生活不易，鼻子发酸",
+        "contrastNote": "强调「不被理解或独自承受苦楚」的酸楚感"
+      },
+      {
+        "word": "沮丧灰心",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "失落阶梯",
+        "kidScene": "努力了好几次还是搞砸，提不起一点精神继续往前",
+        "contrastNote": "重在受挫后的无力感与信心滑落"
+      },
+      {
+        "word": "隐忍痛楚",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "失落阶梯",
+        "examPhrase": "隐忍克制的痛楚",
+        "kidScene": "心里痛得像刀割，嘴上却咬紧牙关装作没事（如老支书、母亲）",
+        "contrastNote": "关键在「外冷内痛、克制不发作」；若嚎啕大哭或宣泄悲痛，改用「哀恸悲怆」"
+      },
+      {
+        "word": "羞愧难当",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "愧悔阶梯",
+        "kidScene": "自己小心眼、误解人或撒谎被善意戳破，恨不得找条地缝钻进去",
+        "contrastNote": "侧重当场脸红难堪、羞于见人；若重心疼伤害了亲人，选「愧疚自责」"
+      },
+      {
+        "word": "愧疚自责",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "愧悔阶梯",
+        "kidScene": "怪自己当时太不懂事伤了最爱自己的人，心里像压着铅块",
+        "contrastNote": "既适用于当事人当下，也高频用于成年回望（如《背影》骂自己“太聪明”）"
+      },
+      {
+        "word": "愧怍不安",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "愧悔阶梯",
+        "kidScene": "像《老王》结尾：幸运者面对不幸者的善良，觉得自己做得太少而良心不安",
+        "contrastNote": "并非做了坏事，而是「对方给了太多善意而自己回报太少」的深层道德不安"
+      },
+      {
+        "word": "悔恨交加",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "愧悔阶梯",
+        "kidScene": "做错事已经永远无法补救（如《风筝》《猫》），又后悔又痛恨自己",
+        "contrastNote": "强度高于「愧疚自责」，强调「永无补救机会」的终生痛悔"
+      },
+      {
+        "word": "痛惜惋惜",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "悲恸阶梯",
+        "kidScene": "美好的事物、传统技艺或有才华的人被毁掉，替他感到心痛可惜",
+        "contrastNote": "指向「美好消逝或人才被埋没」的可惜感，常带叹息"
+      },
+      {
+        "word": "物是人非",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "悲恸阶梯",
+        "examPhrase": "物是人非的苍凉",
+        "kidScene": "老房子老树还在，当年一起笑闹的人却不在了或全变了",
+        "contrastNote": "强调「景物依旧而人事巨变」的时间苍凉感，需有今昔对比作铁证"
+      },
+      {
+        "word": "哀恸悲怆",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "悲恸阶梯",
+        "kidScene": "面对至亲离世、生死诀别或山河破碎时深沉浩大的悲痛",
+        "contrastNote": "最高烈度悲痛，日常小挫折切忌套用"
+      }
     ]
   },
   {
@@ -59,16 +343,101 @@
     "name": "伞4｜怀念 · 眷恋 · 孤寂",
     "subtitle": "时空阻隔与归属缺失",
     "plutchikAxis": "依恋分离与中式乡愁羁旅",
+    "plainWords": ["思念", "想念", "怀念", "舍不得", "孤单"],
     "subEmotions": [
-      { "word": "陌生疏离", "perspective": "character", "intensity": 1, "kidScene": "久别重逢却突然客气生分起来（如闰土叫出一声“老爷”）" },
-      { "word": "无人理解的落寞", "perspective": "character", "intensity": 2, "kidScene": "周围热热闹闹，却没有一个人真正懂自己心事的孤单" },
-      { "word": "寄人篱下的凄清", "perspective": "character", "intensity": 2, "kidScene": "客居外地或别人屋檐下，小心翼翼没有归属感的冷清" },
-      { "word": "依依不舍", "perspective": "character", "intensity": 2, "kidScene": "送别时一步三回头，话说了十遍还舍不得松手" },
-      { "word": "眷恋追忆", "perspective": "author", "intensity": 2, "kidScene": "隔着很多年回头温习童年故乡，满心温柔的不舍" },
-      { "word": "怅然若失", "perspective": "author", "intensity": 2, "kidScene": "心里空落落的，好像丢了一件再也找不回来的珍贵东西" },
-      { "word": "羁旅孤寂", "perspective": "author", "intensity": 3, "kidScene": "古诗词里孤舟寒夜漂泊异乡、天地间只剩自己一人的凄孤" },
-      { "word": "故园乡愁", "perspective": "author", "intensity": 3, "kidScene": "听见笛声或看见大雁南飞，瞬间涌起的浓浓思乡情" },
-      { "word": "怀古伤今的浩叹", "perspective": "author", "intensity": 3, "kidScene": "看着历史兴亡遗迹，对时光无情与现实处境发出的深沉叹息" }
+      {
+        "word": "陌生疏离",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "孤寂阶梯",
+        "kidScene": "久别重逢却突然客气生分起来（如闰土叫出一声“老爷”）",
+        "contrastNote": "强调人与人之间隔了一层无形的墙；不同于独自一人的「落寞」"
+      },
+      {
+        "word": "落寞孤清",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "孤寂阶梯",
+        "examPhrase": "无人理解的落寞",
+        "kidScene": "周围热热闹闹，却没有一个人真正懂自己心事的孤单",
+        "contrastNote": "偏内心精神孤单；若是漂泊在外的客观旅途冷清，用「羁旅孤寂」"
+      },
+      {
+        "word": "凄清局促",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "孤寂阶梯",
+        "examPhrase": "寄人篱下的凄清",
+        "kidScene": "客居外地或别人屋檐下，小心翼翼没有归属感的冷清",
+        "contrastNote": "多了一层「无根、仰人鼻息」的凄凉感"
+      },
+      {
+        "word": "羁旅孤寂",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "孤寂阶梯",
+        "kidScene": "古诗词里孤舟寒夜漂泊异乡、天地间只剩自己一人的凄孤",
+        "contrastNote": "专用于行旅漂泊场景（客路、孤舟、异乡），与「故园乡愁」常成对出现"
+      },
+      {
+        "word": "依依不舍",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "怀念阶梯",
+        "kidScene": "送别时一步三回头，话说了十遍还舍不得松手",
+        "contrastNote": "重在「正在分别」的现场拉扯；分别多年后的回头想念用「眷恋追忆」"
+      },
+      {
+        "word": "怅然若失",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "怀念阶梯",
+        "kidScene": "心里空落落的，好像丢了一件再也找不回来的珍贵东西",
+        "contrastNote": "比直接大哭更含蓄，是一种「说不清但空了一块」的失落与惘然"
+      },
+      {
+        "word": "眷恋追忆",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "怀念阶梯",
+        "kidScene": "隔着很多年回头温习童年故乡或亲人背影，满心温柔的不舍",
+        "contrastNote": "温暖而带距离感的深情回望，回忆性散文高频"
+      },
+      {
+        "word": "故园乡愁",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "怀念阶梯",
+        "kidScene": "听见笛声或看见大雁南飞，瞬间涌起的浓浓思乡归念",
+        "contrastNote": "特指对故乡家园的思念；若是怀念具体某个人，用「眷恋追忆」"
+      },
+      {
+        "word": "怀古伤今",
+        "category": "mood",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "怀念阶梯",
+        "examPhrase": "怀古伤今的浩叹",
+        "kidScene": "看着历史兴亡遗迹，对时光无情与现实处境发出的深沉叹息",
+        "contrastNote": "必须兼有「追怀历史古迹」与「感慨当下现实」两层，单纯思乡勿用"
+      }
     ]
   },
   {
@@ -76,16 +445,91 @@
     "name": "伞5｜焦虑 · 纠结 · 惊惧",
     "subtitle": "不确定冲突与威胁防御",
     "plutchikAxis": "恐惧 Fear + 警觉拉锯",
+    "plainWords": ["紧张", "担心", "害怕", "纠结", "犹豫"],
     "subEmotions": [
-      { "word": "疑惑纳闷", "perspective": "character", "intensity": 1, "kidScene": "看到反常举动心里直犯嘀咕：他到底在干嘛？" },
-      { "word": "局促难安", "perspective": "character", "intensity": 2, "kidScene": "手脚都不知道往哪儿放，坐立不安、自卑窘迫（如父亲坐上高台阶）" },
-      { "word": "迟疑犹豫", "perspective": "character", "intensity": 2, "kidScene": "手伸出去又缩回来，迈不出步子的摇摆" },
-      { "word": "患得患失的忐忑", "perspective": "character", "intensity": 2, "kidScene": "既盼着好结果又怕希望落空，心像揣了只小兔子七上八下" },
-      { "word": "欲言又止的挣扎", "perspective": "character", "intensity": 2, "kidScene": "话到嘴边滚了好几圈，碍于面子或怕伤人又硬生生咽回去" },
-      { "word": "心急如焚", "perspective": "character", "intensity": 3, "kidScene": "时间一分一秒溜走，急得额头冒汗像火烧眉毛" },
-      { "word": "惊恐战栗", "perspective": "character", "intensity": 3, "kidScene": "站在悬崖边或洪水前，双腿发抖、大脑一片空白的恐惧" },
-      { "word": "深切忧虑", "perspective": "author", "intensity": 2, "kidScene": "对亲人安危、传统文化消逝或社会风气感到的隐隐担忧" },
-      { "word": "忧国忧民的沉重", "perspective": "author", "intensity": 3, "kidScene": "自己还在淋雨受冻，心里却全在发愁天下老百姓怎么熬过寒冬" }
+      {
+        "word": "疑惑纳闷",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "纠结阶梯",
+        "kidScene": "看到反常举动心里直犯嘀咕：他到底在干嘛？",
+        "contrastNote": "偏认知上的不解与悬念，常作为情节转折前的铺垫"
+      },
+      {
+        "word": "局促难安",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "纠结阶梯",
+        "kidScene": "手脚都不知道往哪儿放，坐立不安、自卑窘迫（如父亲坐上高台阶）",
+        "contrastNote": "强调「在特定场合感到拘束、自卑或不自在」，不同于面对危险的害怕"
+      },
+      {
+        "word": "忐忑纠结",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "纠结阶梯",
+        "examPhrase": "患得患失的忐忑",
+        "kidScene": "既盼着好结果又怕希望落空，心像揣了只小兔子七上八下",
+        "contrastNote": "突出「盼望与担忧反复拉锯」；若是话到嘴边说不出口，用「欲言又止」"
+      },
+      {
+        "word": "欲言又止",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "纠结阶梯",
+        "examPhrase": "欲言又止的挣扎",
+        "kidScene": "话到嘴边滚了好几圈，碍于面子、顾虑或怕伤人又硬生生咽回去",
+        "contrastNote": "重点在「内心的顾忌与克制冲突」，常配省略号、停顿或神态细节"
+      },
+      {
+        "word": "深切忧虑",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "焦虑阶梯",
+        "kidScene": "对亲人安危、传统文化消逝或社会风气感到的隐隐担忧",
+        "contrastNote": "持续而深沉的担心；若是突发危急情况，用「心急如焚」"
+      },
+      {
+        "word": "心急如焚",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "焦虑阶梯",
+        "kidScene": "时间一分一秒溜走，急得额头冒汗像火烧眉毛",
+        "contrastNote": "高唤醒的紧迫焦急，原文通常有加快的动作或时间紧逼感"
+      },
+      {
+        "word": "惊恐战栗",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "焦虑阶梯",
+        "kidScene": "面对险境、灾难或极大威慑，双腿发抖、大脑发蒙的强烈恐惧",
+        "contrastNote": "最高烈度恐惧；若只是微微紧张或害怕挨骂，用「局促难安」或「忐忑纠结」"
+      },
+      {
+        "word": "忧国忧民",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "焦虑阶梯",
+        "examPhrase": "忧国忧民的沉重",
+        "kidScene": "自己还在淋雨受冻，心里却全在发愁天下老百姓怎么熬过寒冬",
+        "contrastNote": "专指超越个人得失的家国苍生之忧（如杜甫、范仲淹），切忌泛化"
+      }
     ]
   },
   {
@@ -93,13 +537,59 @@
     "name": "伞6｜惊叹 · 震撼 · 敬畏",
     "subtitle": "认知冲击与崇高体验",
     "plutchikAxis": "惊讶 Surprise + 恐惧 Fear = 敬畏 Awe",
+    "plainWords": ["惊讶", "吃惊", "震撼", "佩服"],
     "subEmotions": [
-      { "word": "意外错愕", "perspective": "character", "intensity": 1, "kidScene": "事情完全出乎预料，当场愣住两秒没反应过来" },
-      { "word": "刮目相看", "perspective": "character", "intensity": 2, "kidScene": "原本看不起的人竟然办成了大事，彻底推翻了之前的偏见（如阿长买书）" },
-      { "word": "心灵震颤", "perspective": "character", "intensity": 3, "kidScene": "被眼前的一幕深深击中心脏，半天说不出话来" },
-      { "word": "恍然大悟（顿悟）", "perspective": "character", "intensity": 2, "kidScene": "一直想不通的死结突然被一个细节敲醒，一下子全明白了" },
-      { "word": "惊叹与敬畏", "perspective": "author", "intensity": 3, "kidScene": "在大自然排山倒海的力量或绝境生命力面前，感到人类渺小而心生敬重" },
-      { "word": "肃然起敬", "perspective": "author", "intensity": 3, "kidScene": "收起原本的随便态度，不由自主地端正神色产生深深敬意" }
+      {
+        "word": "意外错愕",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "震撼阶梯",
+        "kidScene": "事情完全出乎预料，当场愣住两秒没反应过来",
+        "contrastNote": "瞬间愣神的轻中度惊讶；若直击灵魂久久不能平静，升到「心灵震颤」"
+      },
+      {
+        "word": "刮目相看",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "震撼阶梯",
+        "kidScene": "原本看不起的人竟然办成了大事，彻底推翻了之前的偏见（如阿长买书）",
+        "contrastNote": "态度反转词：前提必须有「先前的轻视/偏见」，常接「由衷钦佩」或「感激」"
+      },
+      {
+        "word": "心灵震颤",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "震撼阶梯",
+        "kidScene": "被眼前的一幕或厚重情义深深击中心脏，半天说不出话来",
+        "contrastNote": "强烈而持久的内心冲击（如“遇着一个霹雳”或看见爬月台的背影）"
+      },
+      {
+        "word": "惊叹敬畏",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "敬畏阶梯",
+        "examPhrase": "由衷的惊叹与敬畏",
+        "kidScene": "在大自然排山倒海的力量或绝境生命力面前，感到人类渺小而心生敬重",
+        "contrastNote": "「惊叹（美/奇）+ 敬畏（怕/敬）」并存，常用于写景咏物与自然生命题材"
+      },
+      {
+        "word": "肃然起敬",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "敬畏阶梯",
+        "kidScene": "收起原本的随便态度，不由自主地端正神色产生深深敬意",
+        "contrastNote": "比「由衷钦佩」多出一份「庄重、收起轻慢」的仪式感"
+      }
     ]
   },
   {
@@ -107,17 +597,109 @@
     "name": "伞7｜反感 · 愤怒 · 讽刺",
     "subtitle": "边界对抗与价值否定",
     "plutchikAxis": "厌恶 Disgust + 愤怒 Anger = 蔑视/批判",
+    "plainWords": ["讨厌", "嫌弃", "生气", "愤怒", "看不起", "讽刺"],
     "subEmotions": [
-      { "word": "嫌弃厌烦", "perspective": "character", "intensity": 1, "kidScene": "【欲扬先抑高频】嫌对方啰嗦、规矩多、土气，觉得真烦人" },
-      { "word": "排斥抵触", "perspective": "character", "intensity": 2, "kidScene": "心里筑起一堵墙，故意冷着脸不肯配合" },
-      { "word": "轻视不屑", "perspective": "character", "intensity": 2, "kidScene": "打心底瞧不起对方，觉得“就凭他也配？”" },
-      { "word": "恼羞成怒", "perspective": "character", "intensity": 2, "kidScene": "被戳中痛处丢了面子，把心虚变成发脾气" },
-      { "word": "义愤填膺", "perspective": "character", "intensity": 3, "kidScene": "看到不公平或欺负弱小的事，满胸膛都是正义的怒火" },
-      { "word": "冷峻讽刺", "perspective": "author", "intensity": 2, "kidScene": "作者不直接破口大骂，而是用平静甚至幽默的笔把势利小人的丑态剥给人看" },
-      { "word": "鄙夷不齿", "perspective": "author", "intensity": 3, "kidScene": "对见风使舵、唯利是图的虚伪嘴脸感到恶心与看不起" },
-      { "word": "批判鞭挞", "perspective": "author", "intensity": 3, "kidScene": "对吃人的旧制度、冷漠世风发起严厉深刻的揭露与谴责" },
-      { "word": "哀其不幸，怒其不争", "perspective": "author", "intensity": 3, "kidScene": "鲁迅式复合态度：既可怜底层人受压迫，又气愤他们麻木不肯醒来反抗" },
-      { "word": "壮志难酬的悲愤", "perspective": "author", "intensity": 3, "kidScene": "满身本领一腔热血想报效国家，却被排挤闲置、白发空生的愤懑" }
+      {
+        "word": "嫌弃厌烦",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "反感阶梯",
+        "kidScene": "【欲扬先抑高频】嫌对方啰嗦、规矩多、土气，觉得真烦人",
+        "contrastNote": "偏日常琐碎的不耐烦，程度轻于「轻视不屑」与「鄙夷不齿」"
+      },
+      {
+        "word": "排斥抵触",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "反感阶梯",
+        "kidScene": "心里筑起一堵墙，故意冷着脸不肯亲近或配合",
+        "contrastNote": "强调主动拉远距离、拒绝接纳的防御姿态"
+      },
+      {
+        "word": "轻视不屑",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "反感阶梯",
+        "kidScene": "打心底瞧不起对方，觉得“就凭他也配？”或“说了也无益”",
+        "contrastNote": "带居高临下的傲慢感；若是针对虚伪丑恶人品的强烈厌恶，升到「鄙夷不齿」"
+      },
+      {
+        "word": "恼羞成怒",
+        "category": "emotion",
+        "applicableRoles": ["character"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "愤怒阶梯",
+        "kidScene": "被戳中痛处丢了面子，把心虚变成发脾气",
+        "contrastNote": "核心诱因是「心虚/没面子」，与出于公义的「义愤填膺」截然相反"
+      },
+      {
+        "word": "义愤填膺",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 3,
+        "ladder": "愤怒阶梯",
+        "kidScene": "看到不公平或欺负弱小的事，满胸膛都是正义的怒火",
+        "contrastNote": "指向公义受侵的正向怒火，不可用于个人私怨发脾气"
+      },
+      {
+        "word": "冷峻讽刺",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "批判阶梯",
+        "kidScene": "作者不直接破口大骂，而是用平静甚至幽默的笔把势利小人的丑态剥给人看",
+        "contrastNote": "属于作者的【态度/笔法】：表面克制冷静，内里辛辣嘲讽（如《范进中举》）"
+      },
+      {
+        "word": "鄙夷不齿",
+        "category": "attitude",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "反感阶梯",
+        "kidScene": "对见风使舵、唯利是图的虚伪嘴脸感到恶心与彻底瞧不起",
+        "contrastNote": "道德厌恶程度极强，比「轻视不屑」更重在人格否定"
+      },
+      {
+        "word": "批判鞭挞",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "批判阶梯",
+        "kidScene": "对吃人的旧制度、冷漠世风发起严厉深刻的揭露与谴责",
+        "contrastNote": "属于作者宏观【价值立场】，需指向制度或社会风气而非个人小毛病"
+      },
+      {
+        "word": "哀其不幸，怒其不争",
+        "category": "attitude",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "批判阶梯",
+        "kidScene": "鲁迅式复合态度：既可怜底层人受压迫，又气愤他们麻木不肯醒来反抗",
+        "contrastNote": "自带双层张力（悲悯 + 痛愤），仅用于人物既可怜又麻木愚昧的特定语境"
+      },
+      {
+        "word": "壮志难酬",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "愤怒阶梯",
+        "examPhrase": "壮志难酬的悲愤",
+        "kidScene": "满身本领一腔热血想报效国家，却被排挤闲置、白发空生的愤懑",
+        "contrastNote": "悲与愤交织，古诗词咏怀高频（如辛弃疾、陆游）"
+      }
     ]
   },
   {
@@ -125,14 +707,81 @@
     "name": "伞8｜宁静 · 闲适 · 旷达",
     "subtitle": "澄明审美与逆境和解",
     "plutchikAxis": "中式古典冲淡审美与自我超越",
+    "plainWords": ["平静", "轻松", "舒心", "释怀", "淡定"],
     "subEmotions": [
-      { "word": "平静从容", "perspective": "character", "intensity": 1, "kidScene": "遇到风浪不慌不忙，呼吸平稳、手脚有条不紊" },
-      { "word": "心结解开后的释然", "perspective": "character", "intensity": 2, "kidScene": "困扰很久的疙瘩终于放下了，不再跟自己较劲" },
-      { "word": "看清现实后的苦涩接纳", "perspective": "character", "intensity": 2, "kidScene": "知道有些遗憾无法改变，不再哭闹而平静咽下苦味继续往前走" },
-      { "word": "闲适恬淡", "perspective": "author", "intensity": 2, "kidScene": "在田园小院里喝茶赏菊，不慕名利、清淡舒服的心境" },
-      { "word": "悠然自得", "perspective": "author", "intensity": 2, "kidScene": "不赶时间、不看别人脸色，自己跟大自然待着就格外惬意" },
-      { "word": "超然物外", "perspective": "author", "intensity": 3, "kidScene": "站在世俗输赢与功名利禄之外，像清风明月一样干净洒脱" },
-      { "word": "历经沧桑后的旷达洒脱", "perspective": "author", "intensity": 3, "kidScene": "像苏轼那样跌过人生大跟头之后，依然能笑着欣赏月光清风的通透胸怀" }
+      {
+        "word": "平静从容",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 1,
+        "ladder": "宁静阶梯",
+        "kidScene": "遇到风浪不慌不忙，呼吸平稳、手脚有条不紊",
+        "contrastNote": "强调临事不乱的稳定心境；若是无事赏景的自在，用「悠然自得」"
+      },
+      {
+        "word": "释然宽解",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "和解阶梯",
+        "examPhrase": "心结解开后的释然",
+        "kidScene": "困扰很久的疙瘩终于放下了，不再跟自己较劲",
+        "contrastNote": "前提是前文存在心结、执念或怨恨，结局迎来真正的放下"
+      },
+      {
+        "word": "苦涩接纳",
+        "category": "emotion",
+        "applicableRoles": ["character", "author"],
+        "perspective": "character",
+        "intensity": 2,
+        "ladder": "和解阶梯",
+        "examPhrase": "看清现实后的苦涩接纳",
+        "kidScene": "知道有些遗憾无法改变，不再哭闹而平静咽下苦味继续往前走",
+        "contrastNote": "比「释然宽解」多一层现实的无奈与苦味，并不是完全开心"
+      },
+      {
+        "word": "闲适恬淡",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "宁静阶梯",
+        "kidScene": "在田园小院或清水田畔静静赏景，清淡安宁、不争不抢的心境",
+        "contrastNote": "偏【审美意境与生活情调】；不同于看破红尘式的「超然物外」"
+      },
+      {
+        "word": "悠然自得",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 2,
+        "ladder": "宁静阶梯",
+        "kidScene": "不赶时间、不看别人脸色，自己跟大自然待着就格外惬意自在",
+        "contrastNote": "强调「自在舒展的状态」，既可写景中生灵（如树顶白鹭），也可写人物心境"
+      },
+      {
+        "word": "旷达洒脱",
+        "category": "mood",
+        "applicableRoles": ["character", "author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "和解阶梯",
+        "examPhrase": "历经沧桑后的旷达洒脱",
+        "kidScene": "像苏轼那样跌过人生大跟头之后，依然能笑着欣赏月光清风的通透胸怀",
+        "contrastNote": "必须有「逆境/贬谪/磨难」作为底色；风平浪静时的舒适不能叫旷达"
+      },
+      {
+        "word": "超然物外",
+        "category": "mood",
+        "applicableRoles": ["author"],
+        "perspective": "author",
+        "intensity": 3,
+        "ladder": "宁静阶梯",
+        "kidScene": "站在世俗输赢与功名利禄之外，像清风明月一样不沾尘俗",
+        "contrastNote": "极高的隐逸/脱俗姿态，只用于明确远离功名尘嚣的诗文，日常咏物散文切忌硬套"
+      }
     ]
   }
 ]

@@ -53,10 +53,11 @@
     "step2ArchetypeIds": ["B2", "B5"],
     "step2ExperienceNote": "过年快到了，别人都在团圆，自己却还奔波在外地的船上（岁末孤寂乡愁）；但清晨推窗看见太阳冲破黑夜、春意悄悄冒头，心里又被大自然的新生力量鼓舞而亮堂起来。",
     "step3UmbrellaIds": ["U4", "U1"],
+    "step4Pattern": "coexist-tension",
     "step4SubEmotions": [
-      { "word": "羁旅孤寂", "perspective": "author", "evidenceParaIndex": 1, "evidenceQuote": "客路青山外，行舟绿水前" },
-      { "word": "乐观昂扬", "perspective": "author", "evidenceParaIndex": 3, "evidenceQuote": "海日生残夜，江春入旧年" },
-      { "word": "故园乡愁", "perspective": "author", "evidenceParaIndex": 4, "evidenceQuote": "乡书何处达？归雁洛阳边" }
+      { "word": "羁旅孤寂", "perspective": "author", "holderRole": "author", "stageLabel": "维度一（漂泊愁绪）", "target": "岁末行舟异乡的漂泊处境", "umbrellaId": "U4", "category": "mood", "evidenceParaIndex": 1, "evidenceQuote": "客路青山外，行舟绿水前" },
+      { "word": "乐观昂扬", "perspective": "author", "holderRole": "author", "stageLabel": "维度二（盛唐气象）", "target": "残夜生红日、旧年入江春的新生力量", "umbrellaId": "U1", "category": "mood", "evidenceParaIndex": 3, "evidenceQuote": "海日生残夜，江春入旧年" },
+      { "word": "故园乡愁", "perspective": "author", "holderRole": "author", "stageLabel": "维度一（岁末思归）", "target": "远在洛阳的家园亲人", "umbrellaId": "U4", "category": "emotion", "evidenceParaIndex": 4, "evidenceQuote": "乡书何处达？归雁洛阳边" }
     ],
     "step5KeyWords": [
       {
@@ -75,7 +76,7 @@
     "socraticPrompts": [
       "【第1步镜头清点】先别背赏析！把自己当摄影师，把这四句诗拍成 4 个电影镜头，分别拍到了什么画面和动作？什么季节、什么时辰？",
       "【第2步双卡识别】快过年了诗人还在船上赶路，但又看到了初升太阳和早春气息——这同时踩中了古诗词B面的哪两张母题卡？",
-      "【第3-4步复合情绪】这首诗只有单一的“凄苦思乡”吗？翻开光谱表，颈联和尾联分别交织了哪两种色彩不同的子情绪？",
+      "【第3-4步判格局·先证后词】这首诗只有单一的“凄苦思乡”吗？选定「共时交织体」格局，分别绑定颈联与尾联原句，看看哪两种不同方向的色彩交织在一起（哀而不伤）！",
       "【第5步炼字放大镜】看千古名句“海日生残夜，江春入旧年”——如果改成“海日出残夜，江春到旧年”，意思差不多，为什么古人夸原句好得能当宰相？抠一抠“生”和“入”平时形容什么！"
     ]
   },

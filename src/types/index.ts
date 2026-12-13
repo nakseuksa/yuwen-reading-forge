@@ -4,6 +4,10 @@ export type GenreLight = 'green-prose' | 'green-poetry' | 'yellow-classical' | '
 export type QuestionType = 'summary' | 'appreciation' | 'meaning' | 'psychology' | 'character' | 'function';
 export type WordLens = 'swap-compare' | 'daily-assoc' | 'contrast-tension';
 export type StepTag = 'shell' | 'step1' | 'step2' | 'step4' | 'step5';
+export type EmotionCategory = 'emotion' | 'attitude' | 'mood';
+export type EmotionRole = 'character' | 'author';
+export type EmotionPattern = 'single-focus' | 'arc-shift' | 'coexist-tension' | 'dual-layer';
+export type HolderRole = 'character' | 'narrator-then' | 'narrator-now' | 'author';
 
 export interface ArchetypeItem {
   id: string;
@@ -18,9 +22,14 @@ export interface ArchetypeItem {
 
 export interface SubEmotionItem {
   word: string;
-  perspective: 'character' | 'author';
+  category?: EmotionCategory;
+  applicableRoles?: EmotionRole[];
+  perspective: EmotionRole;
   intensity: 1 | 2 | 3;
+  ladder?: string;
+  examPhrase?: string;
   kidScene: string;
+  contrastNote?: string;
 }
 
 export interface EmotionUmbrella {
@@ -28,6 +37,7 @@ export interface EmotionUmbrella {
   name: string;
   subtitle: string;
   plutchikAxis: string;
+  plainWords?: string[];
   subEmotions: SubEmotionItem[];
 }
 
@@ -99,18 +109,26 @@ export interface PassageQuestion {
   }[];
 }
 
+export interface ParentGuideSubEmotion {
+  word: string;
+  perspective: EmotionRole;
+  holderRole?: HolderRole;
+  stageLabel?: string;
+  target?: string;
+  umbrellaId?: string;
+  category?: EmotionCategory;
+  evidenceParaIndex: number;
+  evidenceQuote: string;
+}
+
 export interface ParentGuide {
   step1Facts: string[];
   pitfallAlert: string;
   step2ArchetypeIds: string[];
   step2ExperienceNote: string;
   step3UmbrellaIds: string[];
-  step4SubEmotions: {
-    word: string;
-    perspective: 'character' | 'author';
-    evidenceParaIndex: number;
-    evidenceQuote: string;
-  }[];
+  step4Pattern?: EmotionPattern;
+  step4SubEmotions: ParentGuideSubEmotion[];
   step5KeyWords: {
     word: string;
     paraIndex: number;
@@ -149,9 +167,22 @@ export interface TextAnnotationMark {
 export interface SelectedSubEmotion {
   word: string;
   umbrellaId: string;
-  perspective: 'character' | 'author';
+  perspective: EmotionRole;
   evidenceParaIndex?: number;
   evidenceQuote?: string;
+}
+
+export interface EmotionClaim {
+  id: string;
+  stageLabel: string;
+  holderRole: HolderRole;
+  target: string;
+  evidenceParaIndex?: number;
+  evidenceQuote?: string;
+  umbrellaId: string;
+  word: string;
+  category?: EmotionCategory;
+  source: 'dict' | 'plain' | 'custom';
 }
 
 export interface Step5ProbeRecord {
@@ -192,9 +223,12 @@ export interface SessionRecord {
   step2CustomNote: string;
   step2UnlockedNext: boolean;
   step3SelectedUmbrellaIds: string[];
+  step4Pattern?: EmotionPattern;
+  step4Claims: EmotionClaim[];
   step4BlindGuess: string;
   step4SelectedEmotions: SelectedSubEmotion[];
   step4CompositeDraft: string;
+  step4AnchorEdited?: boolean;
   step4UnlockedNext: boolean;
   step5Probes: Step5ProbeRecord[];
   step5UnlockedNext: boolean;

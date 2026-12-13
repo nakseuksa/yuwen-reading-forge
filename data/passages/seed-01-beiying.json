@@ -41,12 +41,13 @@
     "pitfallAlert": "易漏读点：① 第1段“祖母死了+差使交卸”的双重打击背景（穿黑布小帽正因戴孝，讲价正因手头拮据！）；② 第3段“我”当时的真实态度其实是嫌弃和不耐烦，切忌从开头就脑补“我一直很感动”。",
     "step2ArchetypeIds": ["A3"],
     "step2ExperienceNote": "普通人在青春年少时总觉得自己翅膀硬了，嫌父母啰嗦、土气、瞎操心；直到某一个瞬间突然撞见父母苍老吃力的模样，或者多年后回望，才惊觉自己当年的傲慢有多伤人，心头涌起迟到的读懂与深深自责。",
-    "step3UmbrellaIds": ["U7", "U2", "U3"],
+    "step3UmbrellaIds": ["U7", "U2", "U3", "U4"],
+    "step4Pattern": "arc-shift",
     "step4SubEmotions": [
-      { "word": "嫌弃厌烦", "perspective": "character", "evidenceParaIndex": 3, "evidenceQuote": "总觉他说话不大漂亮……我心里暗笑他的迂" },
-      { "word": "体谅心疼", "perspective": "character", "evidenceParaIndex": 4, "evidenceQuote": "他肥胖的身子向左微倾，显出努力的样子，这时我看见他的背影，我的泪很快地流下来了" },
-      { "word": "愧疚自责", "perspective": "author", "evidenceParaIndex": 3, "evidenceQuote": "唉，我现在想想，那时真是太聪明了！" },
-      { "word": "眷恋追忆", "perspective": "author", "evidenceParaIndex": 5, "evidenceQuote": "等他的背影混入来来往往的人里，再找不着了……我的眼泪又来了" }
+      { "word": "嫌弃厌烦", "perspective": "character", "holderRole": "narrator-then", "stageLabel": "起初（进站时）", "target": "父亲讲价与再三嘱托茶房", "umbrellaId": "U7", "category": "emotion", "evidenceParaIndex": 3, "evidenceQuote": "总觉他说话不大漂亮……我心里暗笑他的迂" },
+      { "word": "体谅心疼", "perspective": "character", "holderRole": "narrator-then", "stageLabel": "转折（买橘时）", "target": "父亲肥胖吃力攀爬月台的背影", "umbrellaId": "U2", "category": "emotion", "evidenceParaIndex": 4, "evidenceQuote": "他肥胖的身子向左微倾，显出努力的样子，这时我看见他的背影，我的泪很快地流下来了" },
+      { "word": "愧疚自责", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "回望（写文时）", "target": "当年自以为“太聪明”的浅薄傲慢", "umbrellaId": "U3", "category": "emotion", "evidenceParaIndex": 3, "evidenceQuote": "唉，我现在想想，那时真是太聪明了！" },
+      { "word": "眷恋追忆", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "尾声（目送时）", "target": "混入人群再找不着的父亲背影", "umbrellaId": "U4", "category": "emotion", "evidenceParaIndex": 5, "evidenceQuote": "等他的背影混入来来往往的人里，再找不着了……我的眼泪又来了" }
     ],
     "step5KeyWords": [
       {
@@ -71,7 +72,7 @@
     "socraticPrompts": [
       "【第1步取证】先别谈感动！只看第1到第3段：父亲当时家里出了什么事？他在车站做了哪几件事？20岁的“我”当时心里是怎么看他的？",
       "【第2步滋味】你想想，现实生活里，十几岁的孩子是不是也经常嫌爸妈唠叨丢面子，等后来某一天才突然觉得后悔？这对应A面哪张母题卡？",
-      "【第3-4步拆伞】如果不能只写“感动”或“难过”这种大伞词，请翻开光谱表：第3段“暗笑他的迂”、第4段看他爬月台流泪、以及写文章时骂自己“太聪明”，分别对应哪几个更精准的子情绪？",
+      "【第3-4步判格局·先证后词】先判断这篇属于哪种情感格局（单一深掘还是历时演变）？按第3段“暗笑他的迂”、第4段爬月台流泪、成年后骂自己“太聪明”三处原文铁证，逐卡标出当年之我与成年回望的精准变化！",
       "【第5步抠词】看第4段“两手攀着上面，两脚再向上缩”——如果改成“两手扶着上面，两脚迈上去”，画面里的哪股劲儿立刻消失了？"
     ]
   },

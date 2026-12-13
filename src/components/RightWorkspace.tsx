@@ -5,12 +5,9 @@ import {
   Lock,
   Check,
   Sparkles,
-  Link2,
   Plus,
   Trash2,
   AlertTriangle,
-  User,
-  Feather,
   Zap,
 } from 'lucide-react';
 import type {
@@ -18,14 +15,14 @@ import type {
   EmotionUmbrella,
   PassagePack,
   ScaffoldLevel,
-  SelectedSubEmotion,
   SessionRecord,
   Step5ProbeRecord,
   ViewMode,
   WordLens,
 } from '../types';
 import { QuestionArena } from './QuestionArena';
-import { makeUid, safeSliceUtf16 } from '../utils/schema';
+import { Step4EmotionAnchor } from './Step4EmotionAnchor';
+import { PATTERN_META, makeUid } from '../utils/schema';
 
 interface RightWorkspaceProps {
   passage: PassagePack;
@@ -34,8 +31,8 @@ interface RightWorkspaceProps {
   session: SessionRecord;
   viewMode: ViewMode;
   scaffoldLevel: ScaffoldLevel;
-  pickingEvidenceForWord: string | null;
-  onStartPickEvidence: (word: string) => void;
+  pickingEvidenceClaimId: string | null;
+  onStartPickEvidence: (claimId: string, label: string) => void;
   onHighlightParas: (indices: number[]) => void;
   onUpdateSession: (updater: (prev: SessionRecord) => SessionRecord) => void;
 }
@@ -64,7 +61,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   session,
   viewMode,
   scaffoldLevel,
-  pickingEvidenceForWord,
+  pickingEvidenceClaimId,
   onStartPickEvidence,
   onHighlightParas,
   onUpdateSession,
@@ -73,8 +70,6 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   const [openStep, setOpenStep] = useState<number>(1);
   const [archetypeSide, setArchetypeSide] = useState<'A' | 'B'>(isPoetry ? 'B' : 'A');
   const [l2ShowArchetypes, setL2ShowArchetypes] = useState(false);
-  const [l2ShowEmotions, setL2ShowEmotions] = useState(false);
-  const [hoveredEmotionScene, setHoveredEmotionScene] = useState<string>('');
   const [newProbeWord, setNewProbeWord] = useState('');
   const arenaRef = useRef<HTMLDivElement>(null);
 
@@ -153,39 +148,6 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
     });
   };
 
-  const toggleUmbrella = (id: string) => {
-    onUpdateSession((prev) => {
-      const exists = prev.step3SelectedUmbrellaIds.includes(id);
-      const nextIds = exists
-        ? prev.step3SelectedUmbrellaIds.filter((x) => x !== id)
-        : [...prev.step3SelectedUmbrellaIds, id];
-      return { ...prev, step3SelectedUmbrellaIds: nextIds };
-    });
-  };
-
-  const toggleSubEmotion = (umbrellaId: string, word: string, perspective: 'character' | 'author') => {
-    onUpdateSession((prev) => {
-      const exists = prev.step4SelectedEmotions.some((e) => e.word === word);
-      const nextList: SelectedSubEmotion[] = exists
-        ? prev.step4SelectedEmotions.filter((e) => e.word !== word)
-        : [...prev.step4SelectedEmotions, { word, umbrellaId, perspective }];
-      return {
-        ...prev,
-        step4SelectedEmotions: nextList,
-        step4UnlockedNext: prev.step4UnlockedNext || nextList.length > 0,
-      };
-    });
-  };
-
-  const insertCompositeTemplate = (tpl: string) => {
-    onUpdateSession((prev) => ({
-      ...prev,
-      step4CompositeDraft: prev.step4CompositeDraft
-        ? `${prev.step4CompositeDraft}\n${tpl}`
-        : tpl,
-    }));
-  };
-
   const addManualProbe = () => {
     const w = newProbeWord.trim();
     if (!w) return;
@@ -213,14 +175,12 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
     }));
   };
 
-  const selectedUmbrellas = emotions.filter((u) =>
-    session.step3SelectedUmbrellaIds.includes(u.id)
-  );
+  const readyStep4Words = session.step4Claims.filter((c) => c.word.trim()).map((c) => c.word.trim());
 
   const railSteps = [
     { id: 1, num: '1', label: '事实取证', done: session.step1UnlockedNext, unlocked: true },
     { id: 2, num: '2', label: '人生母题', done: session.step2UnlockedNext, unlocked: step2Unlocked },
-    { id: 3, num: '3·4', label: '情绪光谱', done: session.step4UnlockedNext, unlocked: step34Unlocked },
+    { id: 3, num: '3·4', label: '情感锚定', done: session.step4UnlockedNext, unlocked: step34Unlocked },
     { id: 5, num: '5', label: '抠词深意', done: session.step5UnlockedNext, unlocked: step5Unlocked },
     { id: 6, num: '练', label: '真题升格', done: false, unlocked: arenaUnlocked },
   ];
@@ -288,7 +248,7 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                 <span>L3 考场实战模拟模式（前 4 步压缩为 3 分钟文末锚点速记）</span>
               </div>
               <p className="step-subtitle" style={{ margin: '0 0 12px' }}>
-                请在左屏边读边完成圈画批注，并在下方用 15–25 字写下全文锚点公式（母题滋味 + 2个高颗粒度子情绪词），随后直接进入限时真题作答：
+                请在左屏边读边完成圈画批注，并在下方用 15–25 字写下全文锚点公式（母题滋味 + 情感格局与对象定性），随后直接进入限时真题作答：
               </p>
               <input
                 className="field-input"
@@ -542,11 +502,11 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                     {!step34Unlocked ? <Lock size={13} /> : session.step4UnlockedNext ? <Check size={14} /> : '3·4'}
                   </span>
                   <div>
-                    <div className="step-title">第 3–4 步 · 定核心大伞 → 拆双视角高颗粒度子情绪</div>
+                    <div className="step-title">第 3–4 步 · 判情感格局 → 先证后词精准锚定</div>
                     <div className="step-subtitle">
-                      {session.step4SelectedEmotions.length > 0
-                        ? `已入篮子情绪：${session.step4SelectedEmotions.map((e) => e.word).join('、')}`
-                        : '大伞词严禁单独交卷！先选 1–3 把大伞，再区分人物即时心理与作者情怀并绑定铁证'}
+                      {readyStep4Words.length > 0
+                        ? `${session.step4Pattern ? `【${PATTERN_META[session.step4Pattern].name}】` : ''}已锚定：${readyStep4Words.join(' → ')}`
+                        : '宁精勿凑！先判 4 种情感格局，再在每张锚点卡内绑左屏铁证、写清对象并按强度阶梯落词'}
                     </div>
                   </div>
                 </div>
@@ -556,282 +516,21 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
               </button>
 
               {openStep === 3 && step34Unlocked && (
-                <div className="step-body">
-                  {viewMode === 'guide' && (
-                    <div className="guide-box">
-                      <div className="guide-box-title">
-                        导学标准情绪链（大伞：{passage.parentGuide.step3UmbrellaIds.join(' → ')}）
-                      </div>
-                      <div className="capsule-wrap">
-                        {passage.parentGuide.step4SubEmotions.map((se, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="mark-chip"
-                            disabled={se.evidenceParaIndex <= 0}
-                            style={{ cursor: se.evidenceParaIndex > 0 ? 'pointer' : 'default' }}
-                            onClick={() => se.evidenceParaIndex > 0 && onHighlightParas([se.evidenceParaIndex])}
-                          >
-                            <strong>
-                              {se.perspective === 'character' ? '【人】' : '【作】'}
-                              {se.word}
-                            </strong>
-                            {se.evidenceParaIndex > 0 &&
-                              `（第${se.evidenceParaIndex}段：“${safeSliceUtf16(se.evidenceQuote, 18)}${se.evidenceQuote.length > 18 ? '…' : ''}”）`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="field-label">
-                    第 3 步：先凭直觉点选 1–3 把核心情绪大伞（支持欲扬先抑前后双伞）
-                  </div>
-                  <div className="umbrella-grid">
-                    {emotions.map((u) => {
-                      const selected = session.step3SelectedUmbrellaIds.includes(u.id);
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          className={`umbrella-pill ${selected ? 'selected' : ''}`}
-                          aria-pressed={selected}
-                          onClick={() => toggleUmbrella(u.id)}
-                        >
-                          <div className="umbrella-name">{u.name}</div>
-                          <div className="umbrella-sub">{u.subtitle}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {selectedUmbrellas.length > 0 && (
-                    <div className="step-sub-section">
-                      {scaffoldLevel === 'L2' && !l2ShowEmotions ? (
-                        <div>
-                          <label className="field-label">
-                            L2 半脱拐：先自己盲想 2 个具体子情绪词，再展开光谱表对比
-                          </label>
-                          <div className="inline-input-row">
-                            <input
-                              className="field-input"
-                              placeholder="例：愧疚自责、体谅心疼……"
-                              value={session.step4BlindGuess}
-                              onChange={(e) =>
-                                onUpdateSession((prev) => ({ ...prev, step4BlindGuess: e.target.value }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="secondary-btn"
-                              onClick={() => setL2ShowEmotions(true)}
-                            >
-                              展开光谱表核对
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="field-label">
-                            第 4 步：从所选大伞下点选 2–4 个精准子情绪词（悬停可看生活场景释义）
-                          </div>
-
-                          <div className="perspective-columns">
-                            <div className="perspective-box">
-                              <div className="perspective-title">
-                                <User size={14} aria-hidden="true" />
-                                <span>【人】文中当事人即时心理</span>
-                              </div>
-                              <div className="capsule-wrap">
-                                {selectedUmbrellas.flatMap((u) =>
-                                  u.subEmotions
-                                    .filter((s) => s.perspective === 'character')
-                                    .map((s) => {
-                                      const isChosen = session.step4SelectedEmotions.some(
-                                        (e) => e.word === s.word
-                                      );
-                                      return (
-                                        <button
-                                          key={`${u.id}-${s.word}`}
-                                          type="button"
-                                          className={`emotion-capsule ${isChosen ? 'selected' : ''}`}
-                                          aria-pressed={isChosen}
-                                          onMouseEnter={() =>
-                                            setHoveredEmotionScene(`「${s.word}」：${s.kidScene}`)
-                                          }
-                                          onFocus={() =>
-                                            setHoveredEmotionScene(`「${s.word}」：${s.kidScene}`)
-                                          }
-                                          onClick={() => toggleSubEmotion(u.id, s.word, 'character')}
-                                        >
-                                          <span>{s.word}</span>
-                                          <span className="intensity-dots" aria-hidden="true">
-                                            {'•'.repeat(s.intensity)}
-                                          </span>
-                                        </button>
-                                      );
-                                    })
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="perspective-box">
-                              <div className="perspective-title">
-                                <Feather size={14} aria-hidden="true" />
-                                <span>【作】作者回望态度 / 古诗词情怀</span>
-                              </div>
-                              <div className="capsule-wrap">
-                                {selectedUmbrellas.flatMap((u) =>
-                                  u.subEmotions
-                                    .filter((s) => s.perspective === 'author')
-                                    .map((s) => {
-                                      const isChosen = session.step4SelectedEmotions.some(
-                                        (e) => e.word === s.word
-                                      );
-                                      return (
-                                        <button
-                                          key={`${u.id}-${s.word}`}
-                                          type="button"
-                                          className={`emotion-capsule ${isChosen ? 'selected' : ''}`}
-                                          aria-pressed={isChosen}
-                                          onMouseEnter={() =>
-                                            setHoveredEmotionScene(`「${s.word}」：${s.kidScene}`)
-                                          }
-                                          onFocus={() =>
-                                            setHoveredEmotionScene(`「${s.word}」：${s.kidScene}`)
-                                          }
-                                          onClick={() => toggleSubEmotion(u.id, s.word, 'author')}
-                                        >
-                                          <span>{s.word}</span>
-                                          <span className="intensity-dots" aria-hidden="true">
-                                            {'•'.repeat(s.intensity)}
-                                          </span>
-                                        </button>
-                                      );
-                                    })
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {hoveredEmotionScene && (
-                            <div className="scene-preview-bar" role="status">
-                              {hoveredEmotionScene}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Selected Sub-Emotion Basket + Evidence Binding */}
-                  {session.step4SelectedEmotions.length > 0 && (
-                    <div className="step-sub-section">
-                      <div className="field-label">
-                        已入篮高颗粒度情绪词（点击右侧按钮绑定左屏原文铁证，防主观臆断）
-                      </div>
-                      <div className="basket-list">
-                        {session.step4SelectedEmotions.map((item) => (
-                          <div key={item.word} className="basket-item">
-                            <div>
-                              <strong>
-                                {item.perspective === 'character' ? '【人物心理】' : '【作者情怀】'}
-                                {item.word}
-                              </strong>
-                              {item.evidenceParaIndex ? (
-                                <button
-                                  type="button"
-                                  className="evidence-link-btn"
-                                  onClick={() => onHighlightParas([item.evidenceParaIndex!])}
-                                >
-                                  第{item.evidenceParaIndex}段：“{item.evidenceQuote}”
-                                </button>
-                              ) : (
-                                <span className="muted-note" style={{ marginLeft: 8 }}>
-                                  尚未绑定原文证据
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              className={`secondary-btn compact-btn ${
-                                pickingEvidenceForWord === item.word ? 'active' : ''
-                              }`}
-                              onClick={() => onStartPickEvidence(item.word)}
-                            >
-                              <Link2 size={13} aria-hidden="true" />
-                              <span>
-                                {pickingEvidenceForWord === item.word ? '请点左屏段落…' : '绑左屏铁证'}
-                              </span>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Composite Sentence Templates */}
-                      <div style={{ marginTop: 14 }}>
-                        <div className="muted-note" style={{ marginBottom: 8 }}>
-                          考场复合组装快捷句式（点击填入下方草稿）：
-                        </div>
-                        <div className="capsule-wrap" style={{ marginBottom: 8 }}>
-                          <button
-                            type="button"
-                            className="secondary-btn compact-btn"
-                            onClick={() =>
-                              insertCompositeTemplate('由起初对……的【 】，转为【 】，最终升华为【 】')
-                            }
-                          >
-                            + 纵向转变链
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-btn compact-btn"
-                            onClick={() =>
-                              insertCompositeTemplate('既有对……的【 】，又夹杂着对……的【 】')
-                            }
-                          >
-                            + 横向交织体
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-btn compact-btn"
-                            onClick={() =>
-                              insertCompositeTemplate('表面看似【 】，实则暗藏【 】')
-                            }
-                          >
-                            + 冰山反差式
-                          </button>
-                        </div>
-                        <textarea
-                          className="field-textarea"
-                          rows={2}
-                          placeholder="可选：将所选子情绪词组装成一句完整的复合情感表述……"
-                          value={session.step4CompositeDraft}
-                          onChange={(e) =>
-                            onUpdateSession((prev) => ({
-                              ...prev,
-                              step4CompositeDraft: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="step-footer-end">
-                    <button
-                      type="button"
-                      className="primary-btn"
-                      disabled={session.step4SelectedEmotions.length === 0}
-                      onClick={() => {
-                        onUpdateSession((prev) => ({ ...prev, step4UnlockedNext: true }));
-                        setOpenStep(5);
-                      }}
-                    >
-                      解锁第 5 步（抠词放大镜）
-                    </button>
-                  </div>
-                </div>
+                <Step4EmotionAnchor
+                  passage={passage}
+                  emotions={emotions}
+                  session={session}
+                  viewMode={viewMode}
+                  scaffoldLevel={scaffoldLevel}
+                  pickingEvidenceClaimId={pickingEvidenceClaimId}
+                  onStartPickEvidence={onStartPickEvidence}
+                  onHighlightParas={onHighlightParas}
+                  onUpdateSession={onUpdateSession}
+                  onUnlockNext={() => {
+                    onUpdateSession((prev) => ({ ...prev, step4UnlockedNext: true }));
+                    setOpenStep(5);
+                  }}
+                />
               )}
             </div>
 

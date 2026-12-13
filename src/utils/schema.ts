@@ -5,7 +5,12 @@
  */
 import type {
   AppConfig,
+  EmotionCategory,
+  EmotionClaim,
+  EmotionPattern,
+  EmotionRole,
   GenreLight,
+  HolderRole,
   ParentGuide,
   PassagePack,
   PassageParagraph,
@@ -29,10 +34,146 @@ export const QUESTION_TYPES: readonly QuestionType[] = ['summary', 'appreciation
 export const WORD_LENSES: readonly WordLens[] = ['swap-compare', 'daily-assoc', 'contrast-tension'];
 export const STEP_TAGS: readonly StepTag[] = ['shell', 'step1', 'step2', 'step4', 'step5'];
 export const SCAFFOLD_LEVELS: readonly ScaffoldLevel[] = ['L1', 'L2', 'L3'];
-const PERSPECTIVES = ['character', 'author'] as const;
+export const EMOTION_PATTERNS: readonly EmotionPattern[] = ['single-focus', 'arc-shift', 'coexist-tension', 'dual-layer'];
+export const EMOTION_CATEGORIES: readonly EmotionCategory[] = ['emotion', 'attitude', 'mood'];
+export const HOLDER_ROLES: readonly HolderRole[] = ['character', 'narrator-then', 'narrator-now', 'author'];
+const CLAIM_SOURCES = ['dict', 'plain', 'custom'] as const;
+const PERSPECTIVES: readonly EmotionRole[] = ['character', 'author'];
 const MARK_TYPES = ['fact', 'turn', 'word'] as const;
 const CORNER_STYLES = ['ornate-gold', 'classic-line', 'minimal-round'] as const;
 const BADGE_STYLES = ['wax-seal', 'ink-stamp', 'modern-pill'] as const;
+
+export const PATTERN_META: Record<
+  EmotionPattern,
+  {
+    name: string;
+    shortTag: string;
+    ruleHint: string;
+    example: string;
+    defaultStages: string[];
+  }
+> = {
+  'single-focus': {
+    name: '单核深掘',
+    shortTag: '单核',
+    ruleHint: '聚焦 1 个核心体验或意境，写透「对象特质 + 铁证 + 程度」，宁精勿凑',
+    example: '如《白鹭》：对寻常自然之美的珍视与热爱',
+    defaultStages: ['核心落点'],
+  },
+  'arc-shift': {
+    name: '历时演变链',
+    shortTag: '演变',
+    ruleHint: '随事件/转折发生方向变化，按节点拆出 2–4 个阶段（起初 → 转折 → 后来）',
+    example: '如《背影》《阿长与〈山海经〉》《紫藤萝瀑布》',
+    defaultStages: ['起初', '转折后'],
+  },
+  'coexist-tension': {
+    name: '共时交织体',
+    shortTag: '交织',
+    ruleHint: '同一时刻并存 2 种不同维度或拉锯感（既有……又有……），忌同伞近义凑对',
+    example: '如《次北固山下》：羁旅乡愁 + 新生昂扬',
+    defaultStages: ['维度一', '维度二'],
+  },
+  'dual-layer': {
+    name: '双层·表里反差',
+    shortTag: '表里',
+    ruleHint: '表面看似 vs 实则暗藏，或当年体验之我 vs 成年回望之我',
+    example: '如反语“太聪明了”、讽刺或克制白描',
+    defaultStages: ['表面 / 当年', '实则 / 回望'],
+  },
+};
+
+export const HOLDER_ROLE_LABELS: Record<HolderRole, string> = {
+  character: '文中人物',
+  'narrator-then': '当年之我',
+  'narrator-now': '成年回望',
+  author: '作者/诗人',
+};
+
+export const CATEGORY_LABELS: Record<EmotionCategory, string> = {
+  emotion: '情',
+  attitude: '态',
+  mood: '境',
+};
+
+export function holderToEmotionRole(role: HolderRole): EmotionRole {
+  return role === 'character' || role === 'narrator-then' ? 'character' : 'author';
+}
+
+/** Synthesizes a clean exam-ready emotion anchor sentence from pattern + anchored claims. */
+export function synthesizeStep4Anchor(
+  pattern: EmotionPattern | undefined,
+  claims: EmotionClaim[]
+): string {
+  const ready = claims.filter((c) => c.word.trim());
+  if (ready.length === 0) return '';
+
+  const formatTarget = (c: EmotionClaim) => (c.target.trim() ? `对「${c.target.trim()}」的` : '');
+  const formatEvidence = (c: EmotionClaim) =>
+    c.evidenceParaIndex ? `（第${c.evidenceParaIndex}段）` : '';
+  const formatHolder = (c: EmotionClaim) => HOLDER_ROLE_LABELS[c.holderRole] ?? '作者';
+
+  if (pattern === 'single-focus' || ready.length === 1) {
+    const c = ready[0];
+    const parts = ready.map((item) => `【${item.word.trim()}】`).join('与');
+    return `${formatHolder(c)}${formatEvidence(c)}流露出${formatTarget(c)}${parts}。`;
+  }
+
+  if (pattern === 'coexist-tension') {
+    const [first, second, ...rest] = ready;
+    const base = `既有${formatTarget(first)}【${first.word.trim()}】${formatEvidence(first)}，又交织着${formatTarget(second)}【${second.word.trim()}】${formatEvidence(second)}`;
+    const extra = rest
+      .map((c) => `，同时蕴含${formatTarget(c)}【${c.word.trim()}】${formatEvidence(c)}`)
+      .join('');
+    return `${base}${extra}。`;
+  }
+
+  if (pattern === 'dual-layer') {
+    const [first, second, ...rest] = ready;
+    const base = `${first.stageLabel || '表面'}看似${formatTarget(first)}【${first.word.trim()}】${formatEvidence(first)}，${second.stageLabel || '实则'}暗藏${formatTarget(second)}【${second.word.trim()}】${formatEvidence(second)}`;
+    const extra = rest
+      .map((c) => `，更深一层是${formatTarget(c)}【${c.word.trim()}】${formatEvidence(c)}`)
+      .join('');
+    return `${base}${extra}。`;
+  }
+
+  // arc-shift (default multi-node)
+  return (
+    ready
+      .map((c, idx) => {
+        const prefix =
+          c.stageLabel.trim() ||
+          (idx === 0 ? '起初' : idx === ready.length - 1 ? '最终' : '随后');
+        const actor = idx === 0 ? `${formatHolder(c)}` : c.holderRole !== ready[idx - 1].holderRole ? `${formatHolder(c)}` : '';
+        return `${prefix}${actor}${formatTarget(c)}【${c.word.trim()}】${formatEvidence(c)}`;
+      })
+      .join(' → ') + '。'
+  );
+}
+
+/** Keeps legacy derived fields (`step4SelectedEmotions`, `step3SelectedUmbrellaIds`) aligned with `step4Claims`. */
+export function syncStep4DerivedFields(session: SessionRecord): SessionRecord {
+  const ready = session.step4Claims.filter((c) => c.word.trim());
+  const step4SelectedEmotions: SelectedSubEmotion[] = ready.map((c) => ({
+    word: c.word.trim(),
+    umbrellaId: c.umbrellaId,
+    perspective: holderToEmotionRole(c.holderRole),
+    ...(c.evidenceParaIndex ? { evidenceParaIndex: c.evidenceParaIndex } : {}),
+    ...(c.evidenceQuote ? { evidenceQuote: c.evidenceQuote } : {}),
+  }));
+  const step3SelectedUmbrellaIds = [
+    ...new Set(session.step4Claims.map((c) => c.umbrellaId).filter(Boolean)),
+  ];
+  const nextDraft = session.step4AnchorEdited
+    ? session.step4CompositeDraft
+    : synthesizeStep4Anchor(session.step4Pattern, session.step4Claims);
+  return {
+    ...session,
+    step3SelectedUmbrellaIds,
+    step4SelectedEmotions,
+    step4CompositeDraft: nextDraft,
+  };
+}
 
 export const FONT_SIZE_RANGE = { min: 15, max: 26 } as const;
 export const LEFT_PANE_RANGE = { min: 30, max: 68 } as const;
@@ -269,20 +410,42 @@ export function normalizePassage(raw: unknown, fallbackId: string): NormalizeRes
         .filter((g) => g.word)
     : undefined;
 
+  const rawStep4Pattern = (EMOTION_PATTERNS as readonly unknown[]).includes(pg.step4Pattern)
+    ? (pg.step4Pattern as EmotionPattern)
+    : undefined;
+
   const parentGuide: ParentGuide = {
     step1Facts: strArr(pg.step1Facts),
     pitfallAlert: str(pg.pitfallAlert),
     step2ArchetypeIds: strArr(pg.step2ArchetypeIds),
     step2ExperienceNote: str(pg.step2ExperienceNote),
     step3UmbrellaIds: strArr(pg.step3UmbrellaIds),
+    ...(rawStep4Pattern ? { step4Pattern: rawStep4Pattern } : {}),
     step4SubEmotions: arr(pg.step4SubEmotions)
       .filter(isObj)
-      .map((s) => ({
-        word: str(s.word).trim(),
-        perspective: oneOf(s.perspective, PERSPECTIVES, 'character'),
-        evidenceParaIndex: paraOrZero(s.evidenceParaIndex),
-        evidenceQuote: str(s.evidenceQuote),
-      }))
+      .map((s) => {
+        const perspective = oneOf(s.perspective, PERSPECTIVES, 'character');
+        const holderRole = (HOLDER_ROLES as readonly unknown[]).includes(s.holderRole)
+          ? (s.holderRole as HolderRole)
+          : undefined;
+        const category = (EMOTION_CATEGORIES as readonly unknown[]).includes(s.category)
+          ? (s.category as EmotionCategory)
+          : undefined;
+        const stageLabel = str(s.stageLabel).trim();
+        const target = str(s.target).trim();
+        const umbrellaId = str(s.umbrellaId).trim();
+        return {
+          word: str(s.word).trim(),
+          perspective,
+          ...(holderRole ? { holderRole } : {}),
+          ...(stageLabel ? { stageLabel } : {}),
+          ...(target ? { target } : {}),
+          ...(umbrellaId ? { umbrellaId } : {}),
+          ...(category ? { category } : {}),
+          evidenceParaIndex: paraOrZero(s.evidenceParaIndex),
+          evidenceQuote: str(s.evidenceQuote),
+        };
+      })
       .filter((s) => s.word),
     step5KeyWords: arr(pg.step5KeyWords)
       .filter(isObj)
@@ -341,9 +504,12 @@ export function createEmptySession(passageId: string): SessionRecord {
     step2CustomNote: '',
     step2UnlockedNext: false,
     step3SelectedUmbrellaIds: [],
+    step4Pattern: undefined,
+    step4Claims: [],
     step4BlindGuess: '',
     step4SelectedEmotions: [],
     step4CompositeDraft: '',
+    step4AnchorEdited: false,
     step4UnlockedNext: false,
     step5Probes: [],
     step5UnlockedNext: false,
@@ -418,6 +584,53 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
     })
     .filter((e) => e.word);
 
+  const usedClaims = new Set<string>();
+  const rawClaims = arr(raw.step4Claims);
+  let step4Claims: EmotionClaim[] = rawClaims
+    .filter(isObj)
+    .map((c, i) => {
+      const idx = posInt(c.evidenceParaIndex);
+      const quote = str(c.evidenceQuote);
+      const category = (EMOTION_CATEGORIES as readonly unknown[]).includes(c.category)
+        ? (c.category as EmotionCategory)
+        : undefined;
+      return {
+        id: uniqueId(str(c.id).trim() || `claim-legacy-${i}`, usedClaims),
+        stageLabel: str(c.stageLabel).trim(),
+        holderRole: oneOf(c.holderRole, HOLDER_ROLES, 'character'),
+        target: str(c.target),
+        ...(idx !== undefined ? { evidenceParaIndex: idx } : {}),
+        ...(quote ? { evidenceQuote: quote } : {}),
+        umbrellaId: str(c.umbrellaId).trim(),
+        word: str(c.word).trim(),
+        ...(category ? { category } : {}),
+        source: oneOf(c.source, CLAIM_SOURCES, 'dict'),
+      };
+    });
+
+  // Backwards-compatible migration: lift legacy step4SelectedEmotions into step4Claims on first load.
+  if (step4Claims.length === 0 && step4SelectedEmotions.length > 0) {
+    step4Claims = step4SelectedEmotions.map((e, i) => ({
+      id: uniqueId(`claim-migrated-${i}`, usedClaims),
+      stageLabel: step4SelectedEmotions.length === 1 ? '核心落点' : `锚点 ${i + 1}`,
+      holderRole: e.perspective === 'author' ? 'author' : 'character',
+      target: '',
+      ...(e.evidenceParaIndex !== undefined ? { evidenceParaIndex: e.evidenceParaIndex } : {}),
+      ...(e.evidenceQuote ? { evidenceQuote: e.evidenceQuote } : {}),
+      umbrellaId: e.umbrellaId,
+      word: e.word,
+      source: 'dict' as const,
+    }));
+  }
+
+  const rawPattern = (EMOTION_PATTERNS as readonly unknown[]).includes(raw.step4Pattern)
+    ? (raw.step4Pattern as EmotionPattern)
+    : step4Claims.length === 1
+      ? ('single-focus' as const)
+      : step4Claims.length > 1
+        ? ('arc-shift' as const)
+        : undefined;
+
   const usedProbes = new Set<string>();
   const step5Probes: Step5ProbeRecord[] = arr(raw.step5Probes)
     .filter(isObj)
@@ -458,9 +671,12 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
     step2CustomNote: str(raw.step2CustomNote),
     step2UnlockedNext: bool(raw.step2UnlockedNext),
     step3SelectedUmbrellaIds: [...new Set(strArr(raw.step3SelectedUmbrellaIds))],
+    ...(rawPattern ? { step4Pattern: rawPattern } : {}),
+    step4Claims,
     step4BlindGuess: str(raw.step4BlindGuess),
     step4SelectedEmotions,
     step4CompositeDraft: str(raw.step4CompositeDraft),
+    step4AnchorEdited: bool(raw.step4AnchorEdited),
     step4UnlockedNext: bool(raw.step4UnlockedNext),
     step5Probes,
     step5UnlockedNext: bool(raw.step5UnlockedNext),
