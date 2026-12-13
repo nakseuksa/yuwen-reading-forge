@@ -19,7 +19,7 @@ import type {
   ViewMode,
 } from '../types';
 import { api, createDefaultAttempt, detectAnswerCliches, errorMessage } from '../utils/api';
-import { PATTERN_META, ownGet } from '../utils/schema';
+import { PATTERN_META, WORD_LENS_META, ownGet } from '../utils/schema';
 
 interface QuestionArenaProps {
   passage: PassagePack;
@@ -74,10 +74,17 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
     setDiagnosingIds((prev) => new Set(prev).add(q.id));
     setAiError((prev) => ({ ...prev, [q.id]: '' }));
     try {
+      const step5ProbesSummary = session.step5Probes
+        .filter((p) => p.note.trim() || p.examDraft?.trim())
+        .map(
+          (p) =>
+            `「${p.word}」(${WORD_LENS_META[p.lens].shortTitle}${p.shellTag ? `·${p.shellTag}` : ''})：${p.examDraft?.trim() || p.note.trim()}`
+        );
       const res = await api.aiDiagnoseAnswer({
         passageTitle: passage.title,
         gradeLevel: passage.gradeLevel,
         step4AnchorSentence: session.step4CompositeDraft,
+        step5ProbesSummary,
         question: q,
         initialAnswer,
       });
@@ -145,11 +152,45 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
         </details>
       )}
 
+      {scaffoldLevel !== 'L3' && session.step5Probes.length > 0 && (
+        <details className="arena-anchor-ref arena-step5-ref" open>
+          <summary className="arena-anchor-summary">
+            <span>第 5 步抠词精析卡片（共 {session.step5Probes.length} 词）</span>
+            <span className="muted-note">赏析/含义/删换题可直接调用</span>
+          </summary>
+          <div className="arena-step5-list">
+            {session.step5Probes.map((p) => (
+              <div key={p.id} className="arena-step5-item">
+                <div className="arena-step5-head">
+                  <strong>★「{p.word}」</strong>
+                  <span className="claim-mini-pill is-word">{WORD_LENS_META[p.lens].shortTitle}</span>
+                  {p.shellTag && <span className="claim-mini-pill">{p.shellTag}</span>}
+                  {p.paraIndex && p.paraIndex > 0 && (
+                    <button
+                      type="button"
+                      className="evidence-link-btn"
+                      style={{ marginInlineStart: 2 }}
+                      onClick={() => onHighlightParas([p.paraIndex!])}
+                    >
+                      定位第{p.paraIndex}段
+                    </button>
+                  )}
+                </div>
+                <div className="arena-step5-body">
+                  {p.examDraft?.trim() || p.note.trim() || '（尚未填写抠词笔记）'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
       {passage.questions.map((q, idx) => {
         const attempt = ownGet(session.questionAttempts, q.id) || getDefaultAttempt(q.id);
         const qAiError = ownGet(aiError, q.id);
         const hasRubric = q.rubricPoints.length > 0;
         const cliches = detectAnswerCliches(attempt.initialAnswer);
+        const upgradeCliches = detectAnswerCliches(attempt.upgradedAnswer);
         const earnedScore = q.rubricPoints
           .filter((r) => attempt.hitRubricIds.includes(r.id))
           .reduce((sum, r) => sum + r.score, 0);
@@ -340,6 +381,12 @@ export const QuestionArena: React.FC<QuestionArenaProps> = ({
                         updateAttempt(q.id, (cur) => ({ ...cur, upgradedAnswer: e.target.value }))
                       }
                     />
+
+                    {upgradeCliches.map((c, cIdx) => (
+                      <div key={cIdx} className="cliche-alert">
+                        <strong>升格雷达提醒（{c.label}）</strong>：{c.tip}
+                      </div>
+                    ))}
 
                     <div className="step-footer-row">
                       <button

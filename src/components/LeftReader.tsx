@@ -283,6 +283,7 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
   };
 
   const isPoetry = passage.genreLight === 'green-poetry';
+  const isRedNonLiterary = passage.genreLight === 'red-nonliterary';
 
   return (
     <article
@@ -309,9 +310,11 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
           <button type="button" className="sel-action-btn turn" onClick={() => triggerMark('turn')}>
             △ 标转折拐点
           </button>
-          <button type="button" className="sel-action-btn word" onClick={() => triggerMark('word')}>
-            ★ 送第5步抠词
-          </button>
+          {!isRedNonLiterary && (
+            <button type="button" className="sel-action-btn word" onClick={() => triggerMark('word')}>
+              ★ 送第5步抠词
+            </button>
+          )}
         </div>
       )}
 
@@ -347,9 +350,11 @@ export const LeftReader: React.FC<LeftReaderProps> = ({
           <span className="legend-swatch legend-swatch-turn">
             <span className="swatch-glyph">△</span> 转折拐点
           </span>
-          <span className="legend-swatch legend-swatch-word">
-            <span className="swatch-glyph">★</span> 送第5步抠词
-          </span>
+          {!isRedNonLiterary && (
+            <span className="legend-swatch legend-swatch-word">
+              <span className="swatch-glyph">★</span> 送第5步抠词
+            </span>
+          )}
         </div>
       </div>
 

@@ -2234,6 +2234,143 @@ a:focus-visible,
   color: var(--text-primary);
 }
 
+/* Step 5 Redesign: Signpost Radar, Spoiler-Free Candidates, Lever & Arena Drawer */
+.signpost-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--surface-soft);
+  display: grid;
+  gap: 8px;
+}
+
+.signpost-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.signpost-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.signpost-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+@container workspace (inline-size > 520px) {
+  .signpost-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.signpost-pill {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-card);
+  border: 1px solid var(--hairline);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.candidate-strip {
+  padding-block-start: 8px;
+  border-block-start: 1px dashed var(--hairline);
+  display: grid;
+  gap: 6px;
+}
+
+.candidate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted-aa);
+}
+
+.candidate-chip {
+  border: 1px solid var(--gold-line);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.candidate-chip:hover {
+  background-color: var(--gold-soft);
+  border-color: var(--accent-primary);
+}
+
+.candidate-chip.is-added {
+  background-color: var(--gold-soft);
+  border-color: var(--accent-gold);
+}
+
+.candidate-done {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.lever-input-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.arena-step5-ref {
+  background-color: var(--surface-soft);
+  border-color: var(--hairline-strong);
+}
+
+.arena-step5-list {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.arena-step5-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-card);
+  border: 1px solid var(--hairline);
+  display: grid;
+  gap: 4px;
+}
+
+.arena-step5-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.arena-step5-body {
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
 /* Selected Emotion Basket Rows */
 .basket-list {
   display: grid;
@@ -2753,6 +2890,7 @@ dialog.modal-dialog::backdrop {
   gap: 12px;
   padding: 14px 10px;
   border-block-end: 1px solid var(--hairline);
+  cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 .catalog-row:hover {

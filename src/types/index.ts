@@ -2,7 +2,14 @@ export type ScaffoldLevel = 'L1' | 'L2' | 'L3';
 export type ViewMode = 'challenge' | 'guide';
 export type GenreLight = 'green-prose' | 'green-poetry' | 'yellow-classical' | 'red-nonliterary';
 export type QuestionType = 'summary' | 'appreciation' | 'meaning' | 'psychology' | 'character' | 'function';
-export type WordLens = 'swap-compare' | 'daily-assoc' | 'contrast-tension';
+export type WordLens =
+  | 'kinetic-precision'
+  | 'figurative-transfer'
+  | 'contrast-irony'
+  | 'function-rhythm'
+  | 'detail-voice';
+export type ThinkingLever = 'swap' | 'delete' | 'anomaly';
+export type Step5OutputMode = 'appreciation' | 'delete-swap';
 export type StepTag = 'shell' | 'step1' | 'step2' | 'step4' | 'step5';
 export type EmotionCategory = 'emotion' | 'attitude' | 'mood';
 export type EmotionRole = 'character' | 'author';
@@ -133,6 +140,7 @@ export interface ParentGuide {
     word: string;
     paraIndex: number;
     lens: WordLens;
+    matchTokens?: string[];
     analysis: string;
   }[];
   socraticPrompts: string[];
@@ -190,7 +198,14 @@ export interface Step5ProbeRecord {
   word: string;
   paraIndex?: number;
   lens: WordLens;
+  lever?: ThinkingLever;
+  swapCandidate?: string;
   note: string;
+  shellTag?: string;
+  linkedEmotionWords?: string[];
+  outputMode?: Step5OutputMode;
+  examDraft?: string;
+  examDraftEdited?: boolean;
   /** Mark that created this probe (★ 送第5步抠词), if any. */
   sourceMarkId?: string;
 }
@@ -215,6 +230,7 @@ export interface SessionRecord {
   rev?: number;
   marks: TextAnnotationMark[];
   examQuickAnchor: string;
+  examQuickWords?: string;
   step1Slices: string;
   step1VerifiedZeroHallucination: boolean;
   step1UnlockedNext: boolean;

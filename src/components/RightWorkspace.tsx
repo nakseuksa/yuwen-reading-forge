@@ -5,8 +5,6 @@ import {
   Lock,
   Check,
   Sparkles,
-  Plus,
-  Trash2,
   AlertTriangle,
   Zap,
 } from 'lucide-react';
@@ -16,13 +14,12 @@ import type {
   PassagePack,
   ScaffoldLevel,
   SessionRecord,
-  Step5ProbeRecord,
   ViewMode,
-  WordLens,
 } from '../types';
 import { QuestionArena } from './QuestionArena';
 import { Step4EmotionAnchor } from './Step4EmotionAnchor';
-import { PATTERN_META, makeUid } from '../utils/schema';
+import { Step5WordCraft } from './Step5WordCraft';
+import { PATTERN_META } from '../utils/schema';
 
 interface RightWorkspaceProps {
   passage: PassagePack;
@@ -35,24 +32,8 @@ interface RightWorkspaceProps {
   onStartPickEvidence: (claimId: string, label: string) => void;
   onHighlightParas: (indices: number[]) => void;
   onUpdateSession: (updater: (prev: SessionRecord) => SessionRecord) => void;
+  onRemoveStep5Probe: (probeId: string) => void;
 }
-
-const LENS_LABELS: Record<WordLens, { title: string; hint: string }> = {
-  'swap-compare': {
-    title: '抓手 1 · 换词对比',
-    hint: '换成普通大白话，原来的画面少了哪股劲儿？',
-  },
-  'daily-assoc': {
-    title: '抓手 2 · 日常语境联想',
-    hint: '这个词平时专门形容什么？借过来写出了什么特殊滋味？',
-  },
-  'contrast-tension': {
-    title: '抓手 3 · 轻重/褒贬反差',
-    hint: '心里明明翻江倒海，为何故意挑了极重或极轻/反语的词？',
-  },
-};
-
-const lensLabel = (lens: WordLens) => LENS_LABELS[lens] ?? LENS_LABELS['swap-compare'];
 
 export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   passage,
@@ -65,12 +46,12 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
   onStartPickEvidence,
   onHighlightParas,
   onUpdateSession,
+  onRemoveStep5Probe,
 }) => {
   const isPoetry = passage.genreLight === 'green-poetry';
   const [openStep, setOpenStep] = useState<number>(1);
   const [archetypeSide, setArchetypeSide] = useState<'A' | 'B'>(isPoetry ? 'B' : 'A');
   const [l2ShowArchetypes, setL2ShowArchetypes] = useState(false);
-  const [newProbeWord, setNewProbeWord] = useState('');
   const arenaRef = useRef<HTMLDivElement>(null);
 
   // Red Light Non-literary Gate
@@ -148,40 +129,20 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
     });
   };
 
-  const addManualProbe = () => {
-    const w = newProbeWord.trim();
-    if (!w) return;
-    onUpdateSession((prev) => ({
-      ...prev,
-      step5Probes: [
-        ...prev.step5Probes,
-        { id: makeUid('probe'), word: w, lens: 'swap-compare', note: '' },
-      ],
-    }));
-    setNewProbeWord('');
-  };
-
-  const updateProbe = (id: string, patch: Partial<Step5ProbeRecord>) => {
-    onUpdateSession((prev) => ({
-      ...prev,
-      step5Probes: prev.step5Probes.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
-  };
-
-  const removeProbe = (id: string) => {
-    onUpdateSession((prev) => ({
-      ...prev,
-      step5Probes: prev.step5Probes.filter((p) => p.id !== id),
-    }));
-  };
-
   const readyStep4Words = session.step4Claims.filter((c) => c.word.trim()).map((c) => c.word.trim());
+  const readyStep5Words = session.step5Probes.map((p) => p.word.trim()).filter(Boolean);
 
   const railSteps = [
     { id: 1, num: '1', label: '事实取证', done: session.step1UnlockedNext, unlocked: true },
     { id: 2, num: '2', label: '人生母题', done: session.step2UnlockedNext, unlocked: step2Unlocked },
     { id: 3, num: '3·4', label: '情感锚定', done: session.step4UnlockedNext, unlocked: step34Unlocked },
-    { id: 5, num: '5', label: '抠词深意', done: session.step5UnlockedNext, unlocked: step5Unlocked },
+    {
+      id: 5,
+      num: '5',
+      label: readyStep5Words.length > 0 ? `抠词(${readyStep5Words.length})` : '抠词深意',
+      done: session.step5UnlockedNext,
+      unlocked: step5Unlocked,
+    },
     { id: 6, num: '练', label: '真题升格', done: false, unlocked: arenaUnlocked },
   ];
 
@@ -245,19 +206,29 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
             <div className="step-body" style={{ borderTop: 'none' }}>
               <div className="step-title" style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
                 <Zap size={17} aria-hidden="true" style={{ color: 'var(--accent-primary)' }} />
-                <span>L3 考场实战模拟模式（前 4 步压缩为 3 分钟文末锚点速记）</span>
+                <span>L3 考场实战模拟模式（五步压缩为 3 分钟文末锚点 + 重点词眼速记）</span>
               </div>
-              <p className="step-subtitle" style={{ margin: '0 0 12px' }}>
-                请在左屏边读边完成圈画批注，并在下方用 15–25 字写下全文锚点公式（母题滋味 + 情感格局与对象定性），随后直接进入限时真题作答：
+              <p className="step-subtitle" style={{ margin: '0 0 10px' }}>
+                请在左屏边读边完成圈画批注，并在下方快速记下全文情感格局与 1–2 个发光词眼，随后直接进入限时真题作答：
               </p>
-              <input
-                className="field-input"
-                placeholder="例：迟懂父爱的亏欠 ｜ 前期嫌弃不耐 → 后期心疼与愧疚自责"
-                value={session.examQuickAnchor}
-                onChange={(e) =>
-                  onUpdateSession((prev) => ({ ...prev, examQuickAnchor: e.target.value }))
-                }
-              />
+              <div style={{ display: 'grid', gap: 8 }}>
+                <input
+                  className="field-input"
+                  placeholder="① 母题与情感格局速记（例：[演变] 迟懂父爱 ｜ 嫌弃不耐 → 震撼心疼 → 回望愧疚）"
+                  value={session.examQuickAnchor}
+                  onChange={(e) =>
+                    onUpdateSession((prev) => ({ ...prev, examQuickAnchor: e.target.value }))
+                  }
+                />
+                <input
+                  className="field-input compact-input"
+                  placeholder="② 重点词眼/细节速记（可选，例：攀/缩/倾-动词吃力；太聪明-反语自责；似的-强作轻松）"
+                  value={session.examQuickWords ?? ''}
+                  onChange={(e) =>
+                    onUpdateSession((prev) => ({ ...prev, examQuickWords: e.target.value }))
+                  }
+                />
+              </div>
             </div>
           </div>
         ) : (
@@ -548,9 +519,11 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
                     {!step5Unlocked ? <Lock size={13} /> : session.step5UnlockedNext ? <Check size={14} /> : '5'}
                   </span>
                   <div>
-                    <div className="step-title">第 5 步 · 追问“为什么偏选这个词？”</div>
+                    <div className="step-title">第 5 步 · 找异常点 → 试金石抠词与考场双轨转换</div>
                     <div className="step-subtitle">
-                      在左屏划选好词点「★ 送第5步抠词」，用换词对比、日常联想或轻重反差打通高分内核
+                      {readyStep5Words.length > 0
+                        ? `已加入 ${readyStep5Words.length} 张抠词卡：${readyStep5Words.join('、')}`
+                        : '先用 4 路标找发光词句，经“换/删/问”试金石归入五维机制并挂钩第 4 步情感，直通真题区'}
                     </div>
                   </div>
                 </div>
@@ -560,109 +533,22 @@ export const RightWorkspace: React.FC<RightWorkspaceProps> = ({
               </button>
 
               {openStep === 5 && step5Unlocked && (
-                <div className="step-body">
-                  {viewMode === 'guide' && (
-                    <div className="guide-box">
-                      <div className="guide-box-title">导学关键选词深度剖析</div>
-                      <div style={{ display: 'grid', gap: 8 }}>
-                        {passage.parentGuide.step5KeyWords.map((kw, i) => (
-                          <div key={i}>
-                            <button
-                              type="button"
-                              className="probe-word-trigger"
-                              disabled={kw.paraIndex <= 0}
-                              onClick={() => kw.paraIndex > 0 && onHighlightParas([kw.paraIndex])}
-                            >
-                              ★「{kw.word}」（{kw.paraIndex > 0 ? `第${kw.paraIndex}段 · ` : ''}
-                              {lensLabel(kw.lens).title}）：
-                            </button>
-                            <span>{kw.analysis}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Add Probe Word Bar */}
-                  <div className="inline-input-row">
-                    <input
-                      className="field-input"
-                      placeholder="可在左屏划词点 ★ 自动送入，或在此手动输入待抠关键词（如：攀、缩、倾）……"
-                      value={newProbeWord}
-                      onChange={(e) => setNewProbeWord(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && addManualProbe()}
-                    />
-                    <button type="button" className="secondary-btn" onClick={addManualProbe}>
-                      <Plus size={14} aria-hidden="true" />
-                      <span>加入抠词卡</span>
-                    </button>
-                  </div>
-
-                  {session.step5Probes.length === 0 ? (
-                    <p className="muted-note" style={{ margin: '12px 0 0' }}>
-                      试试在左屏划选一个传神动词或反常词，点击弹出的「★ 送第5步抠词」；也可以口头讨论后直接进入真题实战。
-                    </p>
-                  ) : (
-                    <div className="probe-list">
-                      {session.step5Probes.map((probe) => (
-                        <div key={probe.id} className="probe-row">
-                          <div className="probe-row-head">
-                            <button
-                              type="button"
-                              className="probe-word-trigger"
-                              disabled={!probe.paraIndex}
-                              onClick={() => probe.paraIndex && onHighlightParas([probe.paraIndex])}
-                            >
-                              ★ 待抠词：「{probe.word}」{probe.paraIndex ? `（第${probe.paraIndex}段）` : ''}
-                            </button>
-                            <button
-                              type="button"
-                              className="secondary-btn compact-btn danger-text"
-                              aria-label={`删除抠词 ${probe.word}`}
-                              onClick={() => removeProbe(probe.id)}
-                            >
-                              <Trash2 size={13} aria-hidden="true" />
-                            </button>
-                          </div>
-
-                          <div className="capsule-wrap">
-                            {(Object.keys(LENS_LABELS) as WordLens[]).map((lensKey) => (
-                              <button
-                                key={lensKey}
-                                type="button"
-                                className={`emotion-capsule ${probe.lens === lensKey ? 'selected' : ''}`}
-                                aria-pressed={probe.lens === lensKey}
-                                onClick={() => updateProbe(probe.id, { lens: lensKey })}
-                              >
-                                {LENS_LABELS[lensKey].title}
-                              </button>
-                            ))}
-                          </div>
-
-                          <input
-                            className="field-input"
-                            placeholder={lensLabel(probe.lens).hint}
-                            value={probe.note}
-                            onChange={(e) => updateProbe(probe.id, { note: e.target.value })}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="step-footer-end">
-                    <button
-                      type="button"
-                      className="primary-btn"
-                      onClick={() => {
-                        onUpdateSession((prev) => ({ ...prev, step5UnlockedNext: true }));
-                        setOpenStep(0);
-                      }}
-                    >
-                      完成五步拆解，解锁真题二次升格区
-                    </button>
-                  </div>
-                </div>
+                <Step5WordCraft
+                  passage={passage}
+                  session={session}
+                  viewMode={viewMode}
+                  scaffoldLevel={scaffoldLevel}
+                  onHighlightParas={onHighlightParas}
+                  onUpdateSession={onUpdateSession}
+                  onRemoveProbe={onRemoveStep5Probe}
+                  onUnlockArena={() => {
+                    onUpdateSession((prev) => ({ ...prev, step5UnlockedNext: true }));
+                    setOpenStep(0);
+                    window.setTimeout(() => {
+                      arenaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 40);
+                  }}
+                />
               )}
             </div>
           </>

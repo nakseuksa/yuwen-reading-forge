@@ -729,8 +729,17 @@ app.post(
   2) step4SubEmotions 优先从下列 8 伞词库中选择（也可在确有必要时使用贴合文本的朴素精准词），每项必须标注 stageLabel（阶段/层次）、holderRole（character / narrator-then / narrator-now / author）、target（具体指向对象与特质）、umbrellaId（U1..U8）、category（emotion / attitude / mood）、evidenceParaIndex 与 evidenceQuote；且 step3UmbrellaIds 必须包含 step4SubEmotions 中出现的所有 umbrellaId。
   可选 8 伞及规范词库：
 ${umbrellaCatalogText}
+- 第 5 步核心规则（五维语言精妙机制，覆盖文本与真题核心词眼）：
+  1) step5KeyWords 须提炼 2–4 个真正具前景化特征且覆盖本篇真题采分点的关键表达（含实词炼字、修辞喻体、反差词、关键虚词/标点或人物声口细节），并附 matchTokens（原文可匹配子串数组）。
+  2) lens 只能取以下五维机制之一：
+     - "kinetic-precision"（精准炼字 · 动作/画面特写，如动词、形容词、古诗对仗画面）
+     - "figurative-transfer"（跨界借用 · 修辞/感官联想，如比喻、拟人、通感、大词借用）
+     - "contrast-irony"（轻重反差 · 反语/反衬张力，如褒词贬用、大词小用夸张、评价反衬）
+     - "function-rhythm"（虚词分寸 · 叠词/反复/标点，如“似的/竟/才”、叠词音韵、反复呼应、破折号留白）
+     - "detail-voice"（人物声口 · 细节潜台词，如口语误读“三哼经”、反常行为白描）
+  3) analysis 直接写精准剖析（切勿重复添加“换词对比：”“日常语境联想：”等前缀），古诗词须写清描绘出的画面/意境。
 - rubricPoints 必须按体制内“外壳保底(shell) + 事实还原(step1) + 选词深意(step5) + 精准情感锚定(step4) + 母题升华(step2)”拆解出清晰且不直接剧透原句答案的检核提示 criterionHint。单核题只要求写透 1 层精准情感（含对象与原文依据），切勿一律硬要求“两层子情绪”。stepTag 只能取 shell / step1 / step2 / step4 / step5。
-- genreLight 只能取 green-prose / green-poetry / yellow-classical / red-nonliterary；lens 只能取 swap-compare / daily-assoc / contrast-tension；type 只能取 summary / appreciation / meaning / psychology / character / function。
+- genreLight 只能取 green-prose / green-poetry / yellow-classical / red-nonliterary；type 只能取 summary / appreciation / meaning / psychology / character / function。
 - paragraphs 的 index 从 1 开始连续编号；所有 paraIndex / targetParaIndices / evidenceParaIndex 必须指向存在的段落。
 - 如果用户未提供题目，请根据中考命题规范自动命制 2 道高质量核心主观题（如词句赏析题 + 深层含义/情感探究题）。
 
@@ -751,7 +760,7 @@ JSON 结构模板：
     "step3UmbrellaIds": ["U3"],
     "step4Pattern": "single-focus",
     "step4SubEmotions": [{ "word": "愧疚自责", "perspective": "author", "holderRole": "narrator-now", "stageLabel": "回望落点", "target": "具体指向对象与特质", "umbrellaId": "U3", "category": "emotion", "evidenceParaIndex": 2, "evidenceQuote": "原文短句" }],
-    "step5KeyWords": [{ "word": "精妙词", "paraIndex": 2, "lens": "swap-compare", "analysis": "换词/联想/反差深度剖析" }],
+    "step5KeyWords": [{ "word": "精妙词", "paraIndex": 2, "lens": "kinetic-precision", "matchTokens": ["精妙词"], "analysis": "直接剖析该词的动作画面、修辞映射、分寸反差或声口深意（勿加重复前缀）" }],
     "socraticPrompts": ["追问1", "追问2", "追问3", "追问4"]
   },
   "questions": [{
@@ -825,6 +834,9 @@ app.post(
     const passageTitle = typeof body.passageTitle === 'string' ? body.passageTitle : '';
     const gradeLevel = typeof body.gradeLevel === 'string' && body.gradeLevel.trim() ? body.gradeLevel.trim() : '6–9年级';
     const step4AnchorSentence = typeof body.step4AnchorSentence === 'string' ? body.step4AnchorSentence.trim() : '';
+    const step5ProbesSummary = Array.isArray(body.step5ProbesSummary)
+      ? body.step5ProbesSummary.filter((s): s is string => typeof s === 'string' && s.trim() !== '').slice(0, 8)
+      : [];
     const initialAnswer = typeof body.initialAnswer === 'string' ? body.initialAnswer.trim() : '';
     const question = normalizeQuestion(body.question, 0, null, new Set());
     if (!question || question.rubricPoints.length === 0) throw new HttpError(400, '题目数据不完整（缺少题干或采分点）');
@@ -834,8 +846,9 @@ app.post(
 请对照题目的 rubricPoints（采分点列表），诊断这位 ${gradeLevel} 学生的“初答”命中了哪些采分点 ID，漏掉了哪些采分点 ID，并给出 1-2 句启发式补漏追问（socraticHint）。
 【铁律】：
 1. 绝不允许直接把标准答案原句写出来让学生照抄！只能点出他漏掉了哪一步，并用提问引导他自己写出“二次升格版”。
-2. 朴素词放行原则：如果学生用“喜爱/赞美/感动/难过”等朴素词，但已经清楚写出了具体指向对象特质与原文触发依据，且单核题无需多词堆砌，应当正常判定命中，切勿因未堆砌华丽四字词而扣分！重点诊断“悬空裸标签（缺对象/缺依据）”或“漏掉前后心理转折/对立张力”。
-3. hitRubricIds 只能包含采分点列表中出现过的 id。
+2. 第 4 步朴素词放行原则：如果学生用“喜爱/赞美/感动/难过”等朴素词，但已经清楚写出了具体指向对象特质与原文触发依据，且单核题无需多词堆砌，应当正常判定命中，切勿因未堆砌华丽四字词而扣分！重点诊断“悬空裸标签（缺对象/缺依据）”或“漏掉前后心理转折/对立张力”。
+3. 第 5 步抠词诊断原则：常规词句赏析/古诗炼字题只需正面精准写出词语在语境中的动作/画面/分寸/反差效果即可得分（不要求强行写“如果换成XX”）；但若题干问“能否删去/替换”，则必须检查是否写出反面后果。若初答只停在“生动形象/传神/栩栩如生/换了就不生动/更贴切”等空壳评语，必须指出缺口并提示可调用他自己在第 5 步整理的抠词笔记！
+4. hitRubricIds 只能包含采分点列表中出现过的 id。
 仅输出如下合法 JSON：
 {
   "hitRubricIds": ["r1"],
@@ -847,6 +860,10 @@ app.post(
 采分点标准：${JSON.stringify(question.rubricPoints)}
 内部参考标杆（严禁直接剧透给学生）：${question.modelAnswer}${
       step4AnchorSentence ? `\n学生第4步已整理的情感锚定句（可参考提醒其调用）：${step4AnchorSentence}` : ''
+    }${
+      step5ProbesSummary.length > 0
+        ? `\n学生第5步已整理的抠词精析笔记（可提醒其写入升格版）：\n- ${step5ProbesSummary.join('\n- ')}`
+        : ''
     }
 学生的初答：${initialAnswer}`;
 

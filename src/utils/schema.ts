@@ -21,17 +21,27 @@ import type {
   ScaffoldLevel,
   SelectedSubEmotion,
   SessionRecord,
+  Step5OutputMode,
   Step5ProbeRecord,
   StepTag,
   TextAnnotationMark,
   ThemeConfig,
+  ThinkingLever,
   WordLens,
 } from '../types';
 
 export const GENRE_LIGHTS: readonly GenreLight[] = ['green-prose', 'green-poetry', 'yellow-classical', 'red-nonliterary'];
 export const GRADE_LEVELS: readonly PassagePack['gradeLevel'][] = ['6年级', '7年级', '8年级', '9年级'];
 export const QUESTION_TYPES: readonly QuestionType[] = ['summary', 'appreciation', 'meaning', 'psychology', 'character', 'function'];
-export const WORD_LENSES: readonly WordLens[] = ['swap-compare', 'daily-assoc', 'contrast-tension'];
+export const WORD_LENSES: readonly WordLens[] = [
+  'kinetic-precision',
+  'figurative-transfer',
+  'contrast-irony',
+  'function-rhythm',
+  'detail-voice',
+];
+export const THINKING_LEVERS: readonly ThinkingLever[] = ['swap', 'delete', 'anomaly'];
+export const STEP5_OUTPUT_MODES: readonly Step5OutputMode[] = ['appreciation', 'delete-swap'];
 export const STEP_TAGS: readonly StepTag[] = ['shell', 'step1', 'step2', 'step4', 'step5'];
 export const SCAFFOLD_LEVELS: readonly ScaffoldLevel[] = ['L1', 'L2', 'L3'];
 export const EMOTION_PATTERNS: readonly EmotionPattern[] = ['single-focus', 'arc-shift', 'coexist-tension', 'dual-layer'];
@@ -95,6 +105,122 @@ export const CATEGORY_LABELS: Record<EmotionCategory, string> = {
   attitude: '态',
   mood: '境',
 };
+
+export const THINKING_LEVER_META: Record<
+  ThinkingLever,
+  { title: string; candidateLabel: string; candidatePlaceholder: string; notePlaceholder: string }
+> = {
+  swap: {
+    title: '换一换',
+    candidateLabel: '换成普通词（草稿）',
+    candidatePlaceholder: '如：把“攀/缩”换成“抓/抬”，或把“嵌”换成“放”',
+    notePlaceholder: '换完对比：原词到底写出了哪股动作吃力感、画面精巧度或特殊神韵？',
+  },
+  delete: {
+    title: '删一删',
+    candidateLabel: '删去/去掉该词或标点后',
+    candidatePlaceholder: '如：删掉“似的”变成真的轻松 / 删掉破折号没了转折停顿',
+    notePlaceholder: '删后对比：原词/标点保留了什么细微分寸、音韵节奏或内心保留？',
+  },
+  anomaly: {
+    title: '问反常',
+    candidateLabel: '按常理本来会怎么说/做',
+    candidatePlaceholder: '如：按理该骂自己“太糊涂” / 常见鸟不会称为“恩惠” / 应读“山海经”',
+    notePlaceholder: '反常深意：作者为何偏偏反着写/夸大/保留错称？凸显了什么内心张力？',
+  },
+};
+
+export const WORD_LENS_META: Record<
+  WordLens,
+  {
+    title: string;
+    shortTitle: string;
+    hint: string;
+    defaultLever: ThinkingLever;
+    shells: string[];
+  }
+> = {
+  'kinetic-precision': {
+    title: '精准炼字 · 动作/画面',
+    shortTitle: '精准炼字',
+    hint: '动词、形容词或古诗炼字，精准定格动作吃力感、空间姿态或清透画面',
+    defaultLever: 'swap',
+    shells: ['动作描写（动词炼字）', '形容词炼字', '化静为动', '画面/意境营造'],
+  },
+  'figurative-transfer': {
+    title: '跨界借用 · 修辞/感官',
+    shortTitle: '跨界修辞',
+    hint: '把平时形容别处的词借过来，形成比喻、拟人、通感或大词小用',
+    defaultLever: 'swap',
+    shells: ['比喻修辞', '拟人修辞', '通感/多感官', '跨界借用（大词小用）'],
+  },
+  'contrast-irony': {
+    title: '轻重反差 · 反语/反衬',
+    shortTitle: '反差张力',
+    hint: '正话反说（褒词贬用）、大词小用夸张，或以响亮/宏大反向衬托静美/渺小',
+    defaultLever: 'anomaly',
+    shells: ['反语（褒词贬用）', '夸张（大词小用）', '对比反衬', '贬词褒用'],
+  },
+  'function-rhythm': {
+    title: '虚词分寸 · 叠词/标点',
+    shortTitle: '虚词节奏',
+    hint: '看似可有可无的副词/虚词（似的/竟/才）、叠词音韵、反复呼应或破折号/省略号留白',
+    defaultLever: 'delete',
+    shells: ['副词/虚词分寸', '叠词音韵节奏', '反复强调', '标点留白/转折'],
+  },
+  'detail-voice': {
+    title: '人物声口 · 细节潜台词',
+    shortTitle: '声口细节',
+    hint: '原生态口语/误读（如“三哼经”）或反常神态动作白描，不动声色折射身份与内心',
+    defaultLever: 'anomaly',
+    shells: ['语言描写（人物声口）', '神态/动作细节白描', '侧面烘托', '以小见大'],
+  },
+};
+
+/** Backwards-compatible mapping from legacy 3-lens ids to the 5 orthogonal mechanisms. */
+export function normalizeWordLens(v: unknown): WordLens {
+  if ((WORD_LENSES as readonly unknown[]).includes(v)) return v as WordLens;
+  if (v === 'swap-compare') return 'kinetic-precision';
+  if (v === 'daily-assoc') return 'figurative-transfer';
+  if (v === 'contrast-tension') return 'contrast-irony';
+  return 'kinetic-precision';
+}
+
+const LEGACY_ANALYSIS_PREFIX_RE = /^(?:换词对比|换词\/删词对比|日常语境联想|日常语境观察|轻重\/褒贬反差(?:（[^）]*）)?)[：:]\s*/;
+
+export function stripLegacyLensPrefix(text: string): string {
+  return text.replace(LEGACY_ANALYSIS_PREFIX_RE, '').trim();
+}
+
+/**
+ * Converts Step 5 thinking-lever notes into an exam-ready phrasing in dual tracks:
+ * - appreciation: direct affirmative effect (常规赏析/炼字，不硬写冗长“如果换成”)
+ * - delete-swap: explicit comparative elimination (能否删去/替换专项，必带反面假设)
+ */
+export function synthesizeStep5Draft(probe: Step5ProbeRecord, isPoetry = false): string {
+  const w = probe.word.trim();
+  const note = probe.note.trim().replace(/[。！；]+$/, '');
+  if (!w || !note) return '';
+
+  const shell = probe.shellTag?.trim() || WORD_LENS_META[probe.lens].shells[0];
+  const emotions = (probe.linkedEmotionWords ?? []).map((e) => e.trim()).filter(Boolean);
+  const emotionClause = emotions.length > 0 ? `，传递出${emotions.map((e) => `「${e}」`).join('与')}之情` : '';
+
+  if (probe.outputMode === 'delete-swap') {
+    const isDelete = probe.lever === 'delete';
+    const actionLabel = isDelete ? '删去' : '替换';
+    const altClause = isDelete
+      ? '若删去'
+      : probe.swapCandidate?.trim()
+        ? `若换成「${probe.swapCandidate.trim()}」`
+        : '若换成普通词语';
+    return `不能${actionLabel}。「${w}」（${shell}）${note}；${altClause}，就会失去原文精准的语境力度与表现力${emotionClause}。`;
+  }
+
+  // Default: affirmative direct appreciation (for regular appreciation/meaning/poetry lianzi)
+  const sceneVerb = isPoetry ? '勾勒出' : '写出了';
+  return `运用${shell}，「${w}」${sceneVerb}${note}${emotionClause}。`;
+}
 
 export function holderToEmotionRole(role: HolderRole): EmotionRole {
   return role === 'character' || role === 'narrator-then' ? 'character' : 'author';
@@ -449,12 +575,16 @@ export function normalizePassage(raw: unknown, fallbackId: string): NormalizeRes
       .filter((s) => s.word),
     step5KeyWords: arr(pg.step5KeyWords)
       .filter(isObj)
-      .map((k) => ({
-        word: str(k.word).trim(),
-        paraIndex: paraOrZero(k.paraIndex),
-        lens: oneOf(k.lens, WORD_LENSES, 'swap-compare'),
-        analysis: str(k.analysis),
-      }))
+      .map((k) => {
+        const matchTokens = strArr(k.matchTokens);
+        return {
+          word: str(k.word).trim(),
+          paraIndex: paraOrZero(k.paraIndex),
+          lens: normalizeWordLens(k.lens),
+          ...(matchTokens.length > 0 ? { matchTokens } : {}),
+          analysis: stripLegacyLensPrefix(str(k.analysis)),
+        };
+      })
       .filter((k) => k.word),
     socraticPrompts: strArr(pg.socraticPrompts),
     ...(glossary && glossary.length > 0 ? { classicalGlossary: glossary } : {}),
@@ -496,6 +626,7 @@ export function createEmptySession(passageId: string): SessionRecord {
     rev: 0,
     marks: [],
     examQuickAnchor: '',
+    examQuickWords: '',
     step1Slices: '',
     step1VerifiedZeroHallucination: false,
     step1UnlockedNext: false,
@@ -638,12 +769,30 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
     .map((p, i) => {
       const idx = posInt(p.paraIndex);
       const src = str(p.sourceMarkId);
+      const lens = normalizeWordLens(p.lens);
+      const lever = (THINKING_LEVERS as readonly unknown[]).includes(p.lever)
+        ? (p.lever as ThinkingLever)
+        : WORD_LENS_META[lens].defaultLever;
+      const swapCandidate = str(p.swapCandidate);
+      const shellTag = str(p.shellTag).trim();
+      const linkedEmotionWords = [...new Set(strArr(p.linkedEmotionWords))];
+      const outputMode = (STEP5_OUTPUT_MODES as readonly unknown[]).includes(p.outputMode)
+        ? (p.outputMode as Step5OutputMode)
+        : 'appreciation';
+      const examDraft = str(p.examDraft);
       return {
         id: uniqueId(str(p.id).trim() || `probe-legacy-${i}`, usedProbes),
         word: str(p.word).trim(),
         ...(idx !== undefined ? { paraIndex: idx } : {}),
-        lens: oneOf(p.lens, WORD_LENSES, 'swap-compare'),
+        lens,
+        lever,
+        ...(swapCandidate ? { swapCandidate } : {}),
         note: str(p.note),
+        ...(shellTag ? { shellTag } : {}),
+        ...(linkedEmotionWords.length > 0 ? { linkedEmotionWords } : {}),
+        outputMode,
+        ...(examDraft ? { examDraft } : {}),
+        ...(typeof p.examDraftEdited === 'boolean' ? { examDraftEdited: p.examDraftEdited } : {}),
         ...(src ? { sourceMarkId: src } : {}),
       };
     });
@@ -663,6 +812,7 @@ export function normalizeSession(raw: unknown, passageIdOverride?: string): Sess
     rev: nonNegInt(raw.rev, 0),
     marks,
     examQuickAnchor: str(raw.examQuickAnchor),
+    examQuickWords: str(raw.examQuickWords),
     step1Slices: str(raw.step1Slices),
     step1VerifiedZeroHallucination: bool(raw.step1VerifiedZeroHallucination),
     step1UnlockedNext: bool(raw.step1UnlockedNext),

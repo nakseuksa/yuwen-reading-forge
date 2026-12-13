@@ -14,6 +14,8 @@ import { api, errorMessage } from '../utils/api';
 import {
   EMOTION_PATTERNS,
   PATTERN_META,
+  WORD_LENSES,
+  WORD_LENS_META,
   defaultGenreLabel,
   getUrlOrigin,
   ownGet,
@@ -54,7 +56,10 @@ const ModalDialog: React.FC<ModalDialogProps> = ({ title, compact, onClose, chil
       dialog.setAttribute('open', '');
     }
 
-    const handleClose = () => onCloseRef.current();
+    const handleClose = () => {
+      // Ignore stale queued 'close' events fired after React StrictMode re-opens the same <dialog>.
+      if (!dialog.open) onCloseRef.current();
+    };
     dialog.addEventListener('close', handleClose);
 
     // Fallback light-dismiss when native closedby="any" is unsupported (e.g. Safari)
@@ -274,7 +279,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
             '先用法庭取证原则说说原文实际发生了哪几件事？',
             '普通人什么时候也会有同款人生滋味？对应哪张母题卡？',
             '先判断这篇文章的情感格局（单核深掘 / 历时演变 / 共时交织 / 双层反差），再按原文铁证填清「对象 + 精准定性词」！',
-            '挑出最传神的字词，试试换词对比或日常语境联想！',
+            '用找词 4 路标挑出最发光的词/虚词/细节，过一遍“换/删/问”试金石，再选五维机制与外壳！',
           ],
         },
         questions: (qLines.length > 0 ? qLines : ['请结合全文赏析关键句段并分析作者情感。']).map(
@@ -359,7 +364,14 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                 : 0;
               const isCurrent = p.id === activePassageId;
               return (
-                <div key={p.id} className={`catalog-row ${isCurrent ? 'is-active' : ''}`}>
+                <div
+                  key={p.id}
+                  className={`catalog-row ${isCurrent ? 'is-active' : ''}`}
+                  onClick={() => {
+                    onSelectPassage(p.id);
+                    onClose();
+                  }}
+                >
                   <div style={{ minWidth: 0 }}>
                     <div className="catalog-title">《{p.title}》</div>
                     <div className="catalog-meta">
@@ -371,7 +383,8 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                     <button
                       type="button"
                       className={isCurrent ? 'secondary-btn' : 'primary-btn'}
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         onSelectPassage(p.id);
                         onClose();
                       }}
@@ -384,7 +397,10 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                         type="button"
                         className="secondary-btn danger-text"
                         disabled={deletingId === p.id}
-                        onClick={() => handleDelete(p)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDelete(p);
+                        }}
                         title="删除此篇目"
                         aria-label={`删除《${p.title}》`}
                       >
@@ -538,6 +554,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   const validArchetypeIds = new Set(archetypes.map((a) => a.id));
   const practicedArchetypes = new Set<string>();
   const practicedPatterns = new Set<string>();
+  const practicedLenses = new Set<string>();
   const collectedWords = new Set<string>();
   let totalClaimsWithWord = 0;
   let groundedClaimsCount = 0;
@@ -553,6 +570,9 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
     }
     if (sess.step4Pattern && sess.step4Claims.some((c) => c.word.trim())) {
       practicedPatterns.add(sess.step4Pattern);
+    }
+    for (const probe of sess.step5Probes) {
+      if (probe.note.trim()) practicedLenses.add(probe.lens);
     }
     for (const claim of sess.step4Claims) {
       if (!claim.word.trim()) continue;
@@ -657,18 +677,29 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
         </div>
       </section>
 
-      {/* Section 3: Four Emotion Patterns + Anchored Vocabulary */}
+      {/* Section 3: Four Emotion Patterns + Five Word-Craft Lenses + Anchored Vocabulary */}
       <section className="step-sub-section" style={{ marginTop: 0 }}>
         <h2 className="modal-section-heading tnum">
-          四大情感格局覆盖（已练 {practicedPatterns.size} / {EMOTION_PATTERNS.length}）与实战锚定词（{collectedWords.size} 词）
+          四大情感格局（{practicedPatterns.size}/{EMOTION_PATTERNS.length}）· 五维抠词机制（{practicedLenses.size}/{WORD_LENSES.length}）· 实战锚定词（{collectedWords.size} 词）
         </h2>
-        <div className="capsule-wrap" style={{ marginBottom: 10 }}>
+        <div className="capsule-wrap" style={{ marginBottom: 8 }}>
           {EMOTION_PATTERNS.map((pk) => {
             const lit = practicedPatterns.has(pk);
             return (
               <span key={pk} className={`archetype-map-item ${lit ? 'is-lit' : ''}`}>
                 {lit ? '✨ ' : '○ '}
                 {PATTERN_META[pk].name}
+              </span>
+            );
+          })}
+        </div>
+        <div className="capsule-wrap" style={{ marginBottom: 10 }}>
+          {WORD_LENSES.map((lk) => {
+            const lit = practicedLenses.has(lk);
+            return (
+              <span key={lk} className={`archetype-map-item ${lit ? 'is-lit' : ''}`}>
+                {lit ? '★ ' : '○ '}
+                {WORD_LENS_META[lk].shortTitle}
               </span>
             );
           })}

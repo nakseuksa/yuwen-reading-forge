@@ -80,6 +80,7 @@ export const api = {
     passageTitle: string;
     gradeLevel?: PassagePack['gradeLevel'];
     step4AnchorSentence?: string;
+    step5ProbesSummary?: string[];
     question: PassageQuestion;
     initialAnswer: string;
   }) =>
@@ -93,16 +94,25 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const EMPTY_PRAISE_GROUP =
+  '(?:生动形象|形象生动|具体形象|传神逼真|传神|活灵活现|栩栩如生|跃然纸上|淋漓尽致|画龙点睛|富有表现力|增强了感染力|很有画面感)';
+const EMPTY_PRAISE_END_RE = new RegExp(
+  `${EMPTY_PRAISE_GROUP}(?:地写出了|地表现了|地刻画了)?[。！；\\s]*$`
+);
+const EMPTY_PRAISE_ANY_RE = new RegExp(EMPTY_PRAISE_GROUP);
+const CIRCULAR_SWAP_RE =
+  /换(?:了|成其他词|成别的词)?就不(?:生动|形象|传神|准确|好了)|删(?:了|去)?就没(?:有)?这(?:种|个)?效果|不能(?:换|删)[，,]?因为原文更好|(?:显得|表达得)更(?:准确|贴切|生动)[。！；\s]*$/;
+
 const CLICHE_PATTERNS: { label: string; regex: RegExp; tip: string }[] = [
   {
-    label: '生动形象',
-    regex: /生动形象(地写出了|地表现了)?[。！；\s]*$/,
-    tip: '检测到句尾停在“生动形象”——请追问第5步：换成普通词少了哪股劲儿？',
+    label: '空壳评语收尾',
+    regex: EMPTY_PRAISE_END_RE,
+    tip: '检测到句尾停在“生动形象/传神/栩栩如生”等空壳评语——请追问第5步：这个词具体写出了哪股动作劲儿、画面质感或反差张力？',
   },
   {
-    label: '传神逼真',
-    regex: /传神(逼真)?(地写出了|地表现了)?[。！；\s]*$/,
-    tip: '“传神”只是空壳评语，请补出具体字词在语境里的动作或反差细节。',
+    label: '循环论证空话',
+    regex: CIRCULAR_SWAP_RE,
+    tip: '“换了就不生动 / 更贴切”只是循环论证，不给分！请说出换/删之后，具体少了什么画面细节、心理分寸或情感力度。',
   },
   {
     label: '小学式喊口号',
@@ -136,11 +146,15 @@ export function detectAnswerCliches(text: string): { label: string; tip: string 
       tip: '喜爱/赞美/感动/难过本身完全可用，但不能光秃秃收尾！请补出「对什么具体特质 + 原文哪处细节触发」，或按需换用更贴合程度/转变的精准词。',
     });
   }
-  // Also warn if "生动形象" appears in a very short answer without explanation
-  if (trimmed.includes('生动形象') && trimmed.length < 42 && !warnings.some((w) => w.label === '生动形象')) {
+  // Warn if empty praise words appear in a very short answer without unpacking the word craft
+  if (
+    EMPTY_PRAISE_ANY_RE.test(trimmed) &&
+    trimmed.length < 40 &&
+    !warnings.some((w) => w.label === '空壳评语收尾')
+  ) {
     warnings.push({
-      label: '套话未展开',
-      tip: '写了“生动形象”但篇幅过短，别忘了补齐“为何偏选此词（Step5）+ 对象与原文依据锚定的精准情感（Step4）”！',
+      label: '空壳评语未展开',
+      tip: '用了“生动形象/传神/栩栩如生”等评语但篇幅过短，别忘了补齐「具体字词的语境力度/画面（Step5）+ 对象与依据锚定的情感（Step4）」！',
     });
   }
   return warnings;

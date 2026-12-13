@@ -12,7 +12,7 @@ import type {
   ViewMode,
 } from './types';
 import { api, createEmptySession, errorMessage } from './utils/api';
-import { LEFT_PANE_RANGE, makeUid, syncStep4DerivedFields } from './utils/schema';
+import { LEFT_PANE_RANGE, WORD_LENS_META, makeUid, syncStep4DerivedFields } from './utils/schema';
 import { applyThemeToDom } from './utils/themeEngine';
 import { TopBar } from './components/TopBar';
 import { LeftReader } from './components/LeftReader';
@@ -339,16 +339,29 @@ export const App: React.FC = () => {
         createdAt: new Date().toISOString(),
         ...(startOffset !== undefined ? { startOffset } : {}),
       };
+      const isLongDetail = text.length > 12;
+      const defaultLens = isLongDetail ? ('detail-voice' as const) : ('kinetic-precision' as const);
+      const isNonLiterary = activePassage?.genreLight === 'red-nonliterary';
+      const alreadyHasProbe = prev.step5Probes.some(
+        (p) => p.word === text && (p.paraIndex ?? 0) === paraIndex
+      );
       const nextProbes =
-        markType === 'word' && !prev.step5Probes.some((p) => p.word === text)
+        markType === 'word' && !isNonLiterary && !alreadyHasProbe
           ? [
               ...prev.step5Probes,
               {
                 id: makeUid('probe'),
                 word: text,
                 paraIndex,
-                lens: 'swap-compare' as const,
+                lens: defaultLens,
+                lever: WORD_LENS_META[defaultLens].defaultLever,
+                swapCandidate: '',
                 note: '',
+                shellTag: WORD_LENS_META[defaultLens].shells[0],
+                linkedEmotionWords: [],
+                outputMode: 'appreciation' as const,
+                examDraft: '',
+                examDraftEdited: false,
                 sourceMarkId: markId,
               },
             ]
@@ -360,6 +373,9 @@ export const App: React.FC = () => {
         step5Probes: nextProbes,
       };
     });
+    if (markType === 'word' && activePassage?.genreLight !== 'red-nonliterary') {
+      notify(`已将「${text}」送入第 5 步抠词卡`, 'info');
+    }
   };
 
   const handleRemoveMark = (markId: string) => {
@@ -371,6 +387,20 @@ export const App: React.FC = () => {
         .filter((p) => !(p.sourceMarkId === markId && !p.note.trim()))
         .map((p) => (p.sourceMarkId === markId ? { ...p, sourceMarkId: undefined } : p)),
     }));
+  };
+
+  const handleRemoveStep5Probe = (probeId: string) => {
+    updateCurrentSession((prev) => {
+      const target = prev.step5Probes.find((p) => p.id === probeId);
+      return {
+        ...prev,
+        step5Probes: prev.step5Probes.filter((p) => p.id !== probeId),
+        // Keep left-pane ★ highlights in sync when deleting a probe created by ★ mark.
+        marks: target?.sourceMarkId
+          ? prev.marks.filter((m) => m.id !== target.sourceMarkId)
+          : prev.marks,
+      };
+    });
   };
 
   const handlePickParagraphEvidence = (paraIndex: number, quote: string) => {
@@ -429,6 +459,8 @@ export const App: React.FC = () => {
       if (libraryMutationRef.current !== mutationAtStart) return;
       passagesRef.current = data.passages;
       setPassages(data.passages);
+      setArchetypes(data.archetypes);
+      setEmotions(data.emotions);
       setThemes(data.themes);
       setSessions((prev) => {
         const known = new Set(prev.map((s) => s.passageId));
@@ -631,6 +663,7 @@ export const App: React.FC = () => {
               }}
               onHighlightParas={triggerHighlightParas}
               onUpdateSession={updateCurrentSession}
+              onRemoveStep5Probe={handleRemoveStep5Probe}
             />
           </main>
         </ErrorBoundary>
